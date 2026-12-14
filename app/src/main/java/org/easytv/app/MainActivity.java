@@ -10,7 +10,13 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
+import android.app.UiModeManager;
+import android.content.res.Configuration;
+import android.view.GestureDetector;
 import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -55,7 +61,9 @@ import java.util.concurrent.Executors;
  *   ▲ / ▼ (or CH+ / CH-)  change channel
  *   OK or BACK            show the channel list; OK in the list watches that channel
  *   ◀ / ▶                 show what's on
- * Hidden: hold OK for 3 seconds in the channel list (or press ◀ five times there) for setup.
+ * On a phone: tap the picture for buttons, swipe up / down to change channel, tap a channel in the list.
+ * Hidden: hold OK for 3 seconds in the channel list (or press ◀ five times there, or long-press
+ * the "Channels" heading) for setup.
  */
 public class MainActivity extends Activity {
     private static final int ACCENT = 0xFF60A5FA;
@@ -78,7 +86,9 @@ public class MainActivity extends Activity {
 
     private TextView status, numBox, bNum, bName, bNow, bNext;
     private ImageView bLogo;
-    private LinearLayout banner, listPanel;
+    private LinearLayout banner, listPanel, controls;
+    private TextView hint;
+    private boolean isTv;
     private ListView list;
     private ChanAdapter adapter;
 
@@ -90,6 +100,7 @@ public class MainActivity extends Activity {
     private final SimpleDateFormat hhmm = new SimpleDateFormat("HH:mm", Locale.UK);
 
     private final Runnable hideBanner = () -> banner.setVisibility(View.GONE);
+    private final Runnable hideControls = () -> controls.setVisibility(View.GONE);
     private final Runnable closeListLater = this::closeList;
     private final Runnable showTuning = () -> showStatus("Tuning in…");
     private final Runnable playPending = () -> play(cur);
@@ -103,6 +114,8 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         store = new Store(this);
+        UiModeManager um = (UiModeManager) getSystemService(UI_MODE_SERVICE);
+        isTv = um != null && um.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION;
         buildUi();
     }
 
@@ -110,6 +123,7 @@ public class MainActivity extends Activity {
     protected void onStart() {
         super.onStart();
         started = true;
+        hideSystemBars();
         if (!store.configured()) { openSetup(); return; }
         int lcn = cur >= 0 && cur < chans.size() ? chans.get(cur).lcn : store.lastLcn();
         chans = Channels.fromJson(store.lineup());
@@ -165,6 +179,27 @@ public class MainActivity extends Activity {
         pv.setFocusable(false);
         root.addView(pv, new FrameLayout.LayoutParams(-1, -1));
 
+        // touch: tap for buttons, swipe up / down to change channel
+        View touch = new View(this);
+        GestureDetector gd = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
+            @Override public boolean onDown(MotionEvent e) { return true; }
+            @Override public boolean onSingleTapConfirmed(MotionEvent e) {
+                if (listOpen()) closeList();
+                else if (controls.getVisibility() == View.VISIBLE) hideTouchControls();
+                else showTouchControls();
+                return true;
+            }
+            @Override public boolean onDoubleTap(MotionEvent e) { openList(); return true; }
+            @Override public boolean onFling(MotionEvent a, MotionEvent b, float vx, float vy) {
+                if (listOpen() || a == null) return false;
+                float dy = b.getY() - a.getY(), dx = b.getX() - a.getX();
+                if (Math.abs(dy) > dp(60) && Math.abs(dy) > Math.abs(dx) * 1.3f) { zap(dy < 0 ? 1 : -1); return true; }
+                return false;
+            }
+        });
+        touch.setOnTouchListener((v, e) -> gd.onTouchEvent(e));
+        root.addView(touch, new FrameLayout.LayoutParams(-1, -1));
+
         // "Tuning in…" / problems, centre of the screen
         status = text(26, Color.WHITE, true);
         status.setSingleLine(false);
@@ -209,6 +244,7 @@ public class MainActivity extends Activity {
         listPanel.setPadding(dp(24), dp(24), dp(24), dp(16));
         TextView head = text(30, Color.WHITE, true);
         head.setText("Channels");
+        head.setOnLongClickListener(v -> { openSetup(); return true; });   // phone way into setup (hold it)
         head.setPadding(dp(8), 0, 0, dp(12));
         listPanel.addView(head);
         list = new ListView(this);
@@ -219,14 +255,39 @@ public class MainActivity extends Activity {
         list.setVerticalScrollBarEnabled(false);
         adapter = new ChanAdapter();
         list.setAdapter(adapter);
+        list.setOnItemClickListener((parent, v, pos, id) -> {
+            sel = pos;
+            closeList();
+            if (sel != cur) play(sel); else showBanner();
+        });
+        list.setOnScrollListener(new android.widget.AbsListView.OnScrollListener() {
+            @Override public void onScrollStateChanged(android.widget.AbsListView v, int st) {
+                h.removeCallbacks(closeListLater);
+                h.postDelayed(closeListLater, 30000);
+                if (st == SCROLL_STATE_IDLE) fetchEpgAround(list.getFirstVisiblePosition());
+            }
+            @Override public void onScroll(android.widget.AbsListView v, int f, int c, int t) { }
+        });
         listPanel.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
-        TextView hint = text(17, 0xFF9CA3AF, false);
-        hint.setText("▲ ▼  choose        OK  watch        BACK  close");
+        hint = text(17, 0xFF9CA3AF, false);
+        hint.setText(isTv ? "▲ ▼  choose        OK  watch        BACK  close" : "Tap a channel to watch  ·  tap the picture to close");
         hint.setPadding(dp(8), dp(12), 0, 0);
         listPanel.addView(hint);
         listPanel.setVisibility(View.GONE);
         int w = (int) (getResources().getDisplayMetrics().widthPixels * 0.46f);
         root.addView(listPanel, new FrameLayout.LayoutParams(Math.max(w, dp(420)), -1, Gravity.START));
+
+        // touch buttons, right-hand side (shown when the picture is tapped)
+        controls = new LinearLayout(this);
+        controls.setOrientation(LinearLayout.VERTICAL);
+        controls.setGravity(Gravity.CENTER);
+        controls.addView(roundButton("▲", v -> { zap(1); showTouchControls(); }));
+        controls.addView(roundButton("☰", v -> openList()));
+        controls.addView(roundButton("▼", v -> { zap(-1); showTouchControls(); }));
+        controls.setVisibility(View.GONE);
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL);
+        clp.setMargins(0, 0, dp(28), 0);
+        root.addView(controls, clp);
 
         // typed channel numbers, top right
         numBox = text(48, Color.WHITE, true);
@@ -240,6 +301,60 @@ public class MainActivity extends Activity {
         setContentView(root);
         root.setFocusable(true);
         root.requestFocus();
+    }
+
+    private TextView roundButton(String label, View.OnClickListener click) {
+        TextView b = text(30, Color.WHITE, true);
+        b.setText(label);
+        b.setGravity(Gravity.CENTER);
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(0xCC1F2937);
+        g.setStroke(dp(2), 0x66FFFFFF);
+        b.setBackground(g);
+        b.setOnClickListener(click);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(76), dp(76));
+        lp.setMargins(0, dp(10), 0, dp(10));
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    private void showTouchControls() {
+        if (chans.isEmpty()) return;
+        controls.setVisibility(View.VISIBLE);
+        showBanner();
+        h.removeCallbacks(hideControls);
+        h.postDelayed(hideControls, 6000);
+    }
+
+    private void hideTouchControls() {
+        h.removeCallbacks(hideControls);
+        controls.setVisibility(View.GONE);
+        h.removeCallbacks(hideBanner);
+        banner.setVisibility(View.GONE);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void hideSystemBars() {
+        if (isTv) return;
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = getWindow().getInsetsController();
+            if (c != null) {
+                c.hide(WindowInsets.Type.systemBars());
+                c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) hideSystemBars();
     }
 
     // ---------------------------------------------------------------- channels
@@ -435,6 +550,8 @@ public class MainActivity extends Activity {
         if (chans.isEmpty()) return;
         h.removeCallbacks(hideBanner);
         banner.setVisibility(View.GONE);
+        h.removeCallbacks(hideControls);
+        controls.setVisibility(View.GONE);
         sel = Math.max(0, cur);
         listPanel.setVisibility(View.VISIBLE);
         adapter.notifyDataSetChanged();
@@ -570,8 +687,10 @@ public class MainActivity extends Activity {
 
     private void onBack() {
         if (listOpen()) closeList();
+        else if (controls.getVisibility() == View.VISIBLE) hideTouchControls();
         else if (banner.getVisibility() == View.VISIBLE) { h.removeCallbacks(hideBanner); banner.setVisibility(View.GONE); }
-        else openList();
+        else if (isTv) openList();
+        else finish();
     }
 
     private void onKey(int k) {
