@@ -125,7 +125,8 @@ public class MainActivity extends Activity {
         started = true;
         hideSystemBars();
         if (!store.configured()) { openSetup(); return; }
-        int lcn = cur >= 0 && cur < chans.size() ? chans.get(cur).lcn : store.lastLcn();
+        int lcn = 1;   // always open on channel 1 (BBC One), or the first channel if 1 isn't there
+        cur = -1;
         chans = Channels.fromJson(store.lineup());
         adapter.notifyDataSetChanged();
         if (!chans.isEmpty()) { cur = indexOfLcn(lcn); play(cur); }
@@ -389,7 +390,7 @@ public class MainActivity extends Activity {
 
     private void applyLineup(List<Channels.Ch> l) {
         Channels.Ch was = cur >= 0 && cur < chans.size() ? chans.get(cur) : null;
-        int lcn = was != null ? was.lcn : store.lastLcn();
+        int lcn = was != null ? was.lcn : 1;
         chans = l;
         cur = chans.isEmpty() ? -1 : indexOfLcn(lcn);
         if (sel >= chans.size()) sel = Math.max(0, cur);
