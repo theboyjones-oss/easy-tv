@@ -1,0 +1,58 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'org.easytv.app'
+    compileSdk 37
+
+    defaultConfig {
+        applicationId "org.easytv.app"
+        minSdk 26
+        targetSdk 34
+        // Every GitHub build gets a higher number, so Android accepts it as an update
+        def run = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
+        versionCode run
+        versionName "1." + run
+    }
+
+    // One permanent key (GitHub secrets ETV_KEYSTORE_B64 + ETV_KS_PASS) so every new APK installs over
+    // the last one. Without the secrets it falls back to the debug key, which changes on every build.
+    def ks = System.getenv("ETV_KEYSTORE")
+    signingConfigs {
+        easytv {
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv("ETV_KS_PASS")
+                keyAlias "easytv"
+                keyPassword System.getenv("ETV_KS_PASS")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig ks ? signingConfigs.easytv : signingConfigs.debug
+        }
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    def media3 = '1.9.0'
+    implementation "androidx.media3:media3-exoplayer:$media3"
+    implementation "androidx.media3:media3-exoplayer-hls:$media3"
+    implementation "androidx.media3:media3-ui:$media3"
+    // FFmpeg sound decoders (AC-3, E-AC-3 etc.) so every channel has sound. GPL-3.0.
+    implementation 'org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1'
+}

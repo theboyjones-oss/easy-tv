@@ -1,0 +1,60 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Unpack the signing key
+        env:
+          KS: ${{ secrets.ETV_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/easytv.p12"
+            echo "ETV_KEYSTORE=$RUNNER_TEMP/easytv.p12" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No ETV_KEYSTORE_B64 secret: this APK won't install over the previous one"
+          fi
+
+      - name: Build
+        env:
+          ETV_KS_PASS: ${{ secrets.ETV_KS_PASS }}
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk EasyTV.apk
+
+      - name: Signature check
+        run: |
+          ls -l EasyTV.apk
+          "$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs EasyTV.apk | grep -E 'DN|SHA-256' | head -3
+
+      - name: Keep build as a download (Actions tab)
+        uses: actions/upload-artifact@v4
+        with:
+          name: EasyTV-apk
+          path: EasyTV.apk
+
+      - name: Publish to the "latest" release (permanent download link)
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Easy TV build ${{ github.run_number }}
+          body: "Easy TV build ${{ github.run_number }}"
+          files: EasyTV.apk
+          make_latest: true
