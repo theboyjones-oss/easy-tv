@@ -690,9 +690,14 @@ public class MainActivity extends Activity {
         if (listOpen()) closeList();
         else if (controls.getVisibility() == View.VISIBLE) hideTouchControls();
         else if (banner.getVisibility() == View.VISIBLE) { h.removeCallbacks(hideBanner); banner.setVisibility(View.GONE); }
-        else if (isTv) openList();
-        else finish();
+        else if (System.currentTimeMillis() - lastBack < 2500) finish();   // second BACK: close the app
+        else {
+            lastBack = System.currentTimeMillis();
+            android.widget.Toast.makeText(this, "Press BACK again to close NikiTV", android.widget.Toast.LENGTH_SHORT).show();
+        }
     }
+
+    private long lastBack;
 
     private void onKey(int k) {
         if (listOpen()) {
