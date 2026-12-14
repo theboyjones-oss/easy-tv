@@ -1,10 +1,10 @@
-# Easy TV
+# NikiTV
 
 A dead-simple live TV app for the Nvidia Shield / Android TV. It logs into an Xtream Codes IPTV
 account but only shows the UK Freeview / Freely channels, numbered as on Freeview.
 
 **Download (always the newest build):**
-https://github.com/theboyjones-oss/easy-tv/releases/latest/download/EasyTV.apk
+https://github.com/theboyjones-oss/easy-tv/releases/latest/download/NikiTV.apk
 
 ## Using it
 - Opens straight into the last channel watched, full screen.

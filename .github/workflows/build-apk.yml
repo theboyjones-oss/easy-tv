@@ -36,25 +36,25 @@ jobs:
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
-          cp app/build/outputs/apk/release/app-release.apk EasyTV.apk
+          cp app/build/outputs/apk/release/app-release.apk NikiTV.apk
 
       - name: Signature check
         run: |
-          ls -l EasyTV.apk
-          "$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs EasyTV.apk | grep -E 'DN|SHA-256' | head -3
+          ls -l NikiTV.apk
+          "$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs NikiTV.apk | grep -E 'DN|SHA-256' | head -3
 
       - name: Keep build as a download (Actions tab)
         uses: actions/upload-artifact@v4
         with:
-          name: EasyTV-apk
-          path: EasyTV.apk
+          name: NikiTV-apk
+          path: NikiTV.apk
 
       - name: Publish to the "latest" release (permanent download link)
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Easy TV build ${{ github.run_number }}
-          body: "Easy TV build ${{ github.run_number }}"
-          files: EasyTV.apk
+          name: NikiTV build ${{ github.run_number }}
+          body: "NikiTV build ${{ github.run_number }}"
+          files: NikiTV.apk
           make_latest: true

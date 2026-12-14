@@ -17,7 +17,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The Freeview / Freely channels Easy TV shows, with their Freeview numbers, and the matching that
+ * The Freeview / Freely channels NikiTV shows, with their Freeview numbers, and the matching that
  * finds each one in the IPTV account. Shopping, +1, religious and local channels are left out on purpose.
  */
 final class Channels {

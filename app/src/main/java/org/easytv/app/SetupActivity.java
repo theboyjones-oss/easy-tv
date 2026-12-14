@@ -84,7 +84,7 @@ public class SetupActivity extends Activity {
         root.setPadding(dp(36), dp(24), dp(36), dp(16));
 
         TextView title = new TextView(this);
-        title.setText("Easy TV setup");
+        title.setText("NikiTV setup");
         title.setTextSize(28);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(Color.WHITE);
@@ -119,7 +119,7 @@ public class SetupActivity extends Activity {
 
         TextView help = new TextView(this);
         help.setText("Press OK on a channel to try the next matching stream from your service, or hide it. "
-                + "\"auto\" means Easy TV picked it. Changes are kept when you Save.");
+                + "\"auto\" means NikiTV picked it. Changes are kept when you Save.");
         help.setTextSize(15);
         help.setTextColor(0xFF9CA3AF);
         help.setPadding(0, dp(8), 0, dp(8));

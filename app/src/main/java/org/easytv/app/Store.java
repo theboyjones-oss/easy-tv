@@ -6,7 +6,7 @@ import android.content.SharedPreferences;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** Everything Easy TV remembers: the IPTV login, your channel choices, the line-up and the last channel. */
+/** Everything NikiTV remembers: the IPTV login, your channel choices, the line-up and the last channel. */
 final class Store {
     private final SharedPreferences p;
 
