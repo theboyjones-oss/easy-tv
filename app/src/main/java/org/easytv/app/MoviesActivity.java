@@ -1,6 +1,10 @@
 package org.easytv.app;
 
 import android.app.Activity;
+import android.app.Dialog;
+import android.content.SharedPreferences;
+import android.graphics.drawable.ColorDrawable;
+import android.view.Window;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -55,6 +59,10 @@ public class MoviesActivity extends Activity {
     private final List<Movie> movies = new ArrayList<>();
     private EditText search;
     private final Runnable doFilter = this::filter;
+    private final List<Movie> favs = new ArrayList<>();
+    private boolean showFavs, loadFailed;
+    private TextView tabAll, tabFav;
+    private SharedPreferences favPrefs;
     private GridView grid;
     private TextView status, count;
     private Adapter adapter;
@@ -80,6 +88,14 @@ public class MoviesActivity extends Activity {
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setTextColor(Color.WHITE);
         head.addView(t);
+        tabAll = tab("All films", () -> setSection(false));
+        tabFav = tab("★ Favourites", () -> setSection(true));
+        LinearLayout.LayoutParams ta = new LinearLayout.LayoutParams(-2, -2);
+        ta.setMargins(dp(28), 0, 0, 0);
+        head.addView(tabAll, ta);
+        LinearLayout.LayoutParams tf = new LinearLayout.LayoutParams(-2, -2);
+        tf.setMargins(dp(12), 0, 0, 0);
+        head.addView(tabFav, tf);
         search = new EditText(this);
         search.setHint("Search films");
         search.setSingleLine(true);
@@ -136,7 +152,7 @@ public class MoviesActivity extends Activity {
         grid.setVerticalScrollBarEnabled(false);
         adapter = new Adapter();
         grid.setAdapter(adapter);
-        grid.setOnItemClickListener((p, v, pos, id) -> play(movies.get(pos)));
+        grid.setOnItemClickListener((p, v, pos, id) -> choose(movies.get(pos)));
         grid.setOnScrollListener(new AbsListView.OnScrollListener() {
             @Override public void onScrollStateChanged(AbsListView v, int s) { }
             @Override public void onScroll(AbsListView v, int f, int c, int tot) { }
@@ -152,6 +168,9 @@ public class MoviesActivity extends Activity {
         root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
 
         setContentView(root);
+        favPrefs = getSharedPreferences("favourites", MODE_PRIVATE);
+        loadFavs();
+        styleTabs();
         load();
     }
 
@@ -184,7 +203,7 @@ public class MoviesActivity extends Activity {
                 l.sort((x, y) -> Long.compare(y.added, x.added));
                 h.post(() -> { cached = l; cachedAt = System.currentTimeMillis(); show(l); });
             } catch (Exception e) {
-                h.post(() -> status.setText("Couldn't load the films.\nCheck the internet and try again."));
+                h.post(() -> { loadFailed = true; if (!showFavs) { status.setText("Couldn't load the films.\nCheck the internet and try again."); status.setVisibility(View.VISIBLE); } });
             }
         });
     }
@@ -192,24 +211,23 @@ public class MoviesActivity extends Activity {
     private void show(List<Movie> l) {
         all.clear();
         all.addAll(l);
-        if (l.isEmpty()) { status.setText("No films found on this TV service."); count.setText(""); return; }
         filter();
-        grid.requestFocus();
-        grid.setSelection(0);
+        if (!movies.isEmpty()) { grid.requestFocus(); grid.setSelection(0); }
     }
 
     private static String norm(String s) {
         return s.toLowerCase(Locale.UK).replace("&", " and ").replaceAll("[^a-z0-9]+", " ").trim();
     }
 
-    /** Shows the films whose title contains every word typed, in any order. */
+    /** Shows the films (all, or just favourites) whose title contains every word typed, in any order. */
     private void filter() {
+        List<Movie> src = showFavs ? favs : all;
         String q = norm(search.getText().toString());
         movies.clear();
-        if (q.isEmpty()) movies.addAll(all);
+        if (q.isEmpty()) movies.addAll(src);
         else {
             String[] words = q.split(" ");
-            for (Movie m : all) {
+            for (Movie m : src) {
                 String t = " " + norm(m.title) + " ";
                 boolean ok = true;
                 for (String w : words) if (!t.contains(w)) { ok = false; break; }
@@ -217,9 +235,164 @@ public class MoviesActivity extends Activity {
             }
         }
         adapter.notifyDataSetChanged();
-        if (!all.isEmpty()) count.setText(q.isEmpty() ? all.size() + " films" : movies.size() + " of " + all.size());
-        if (!all.isEmpty() && movies.isEmpty()) { status.setText("No films match \"" + search.getText().toString().trim() + "\""); status.setVisibility(View.VISIBLE); }
-        else if (!all.isEmpty()) status.setVisibility(View.GONE);
+        if (!showFavs && all.isEmpty()) {
+            status.setText(loadFailed ? "Couldn't load the films.\nCheck the internet and try again." : "Loading films…");
+            status.setVisibility(View.VISIBLE);
+            count.setText("");
+            return;
+        }
+        boolean loading = false;
+        String noun = showFavs ? " favourites" : " films";
+        count.setText(src.isEmpty() ? "" : q.isEmpty() ? src.size() + noun : movies.size() + " of " + src.size());
+        if (loading) { status.setVisibility(View.VISIBLE); return; }
+        if (src.isEmpty()) {
+            status.setText(showFavs ? "No favourites yet.\nPress OK on a film and choose Add to favourites." : "No films found on this TV service.");
+            status.setVisibility(View.VISIBLE);
+        } else if (movies.isEmpty()) {
+            status.setText("No films match \"" + search.getText().toString().trim() + "\"");
+            status.setVisibility(View.VISIBLE);
+        } else status.setVisibility(View.GONE);
+    }
+
+    // ---- sections -------------------------------------------------------------------------
+
+    private TextView tab(String label, Runnable click) {
+        TextView v = new TextView(this);
+        v.setText(label);
+        v.setTextSize(19);
+        v.setTypeface(Typeface.DEFAULT_BOLD);
+        v.setPadding(dp(20), dp(10), dp(20), dp(10));
+        v.setFocusable(true);
+        v.setClickable(true);
+        v.setOnClickListener(x -> click.run());
+        v.setOnFocusChangeListener((x, has) -> styleTabs());
+        return v;
+    }
+
+    private void styleTabs() {
+        styleTab(tabAll, !showFavs);
+        styleTab(tabFav, showFavs);
+        tabFav.setText("★ Favourites" + (favs.isEmpty() ? "" : " (" + favs.size() + ")"));
+    }
+
+    private void styleTab(TextView v, boolean on) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(on ? 0xFF6D28D9 : 0xFF2A1F3D);
+        g.setCornerRadius(dp(24));
+        if (v.isFocused()) g.setStroke(dp(3), Color.WHITE);
+        v.setBackground(g);
+        v.setTextColor(on ? Color.WHITE : 0xFFC9BEDD);
+    }
+
+    private void setSection(boolean favourites) {
+        showFavs = favourites;
+        styleTabs();
+        filter();
+        grid.setSelection(0);
+    }
+
+    // ---- favourites ----------------------------------------------------------------------------
+
+    private void loadFavs() {
+        favs.clear();
+        try {
+            JSONArray a = new JSONArray(favPrefs.getString("list", "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.getJSONObject(i);
+                favs.add(new Movie(o.optInt("id"), o.optString("title"), o.optString("icon"), o.optString("ext"), o.optLong("added")));
+            }
+        } catch (Exception ignored) { }
+    }
+
+    private void saveFavs() {
+        JSONArray a = new JSONArray();
+        for (Movie m : favs) {
+            try { a.put(new JSONObject().put("id", m.id).put("title", m.title).put("icon", m.icon).put("ext", m.ext).put("added", m.added)); }
+            catch (Exception ignored) { }
+        }
+        favPrefs.edit().putString("list", a.toString()).apply();
+    }
+
+    private boolean isFav(Movie m) {
+        for (Movie f : favs) if (f.id == m.id) return true;
+        return false;
+    }
+
+    private void toggleFav(Movie m) {
+        if (isFav(m)) {
+            for (int i = favs.size() - 1; i >= 0; i--) if (favs.get(i).id == m.id) favs.remove(i);
+            android.widget.Toast.makeText(this, "Removed from favourites", android.widget.Toast.LENGTH_SHORT).show();
+        } else {
+            favs.add(0, m);
+            android.widget.Toast.makeText(this, "Added to favourites", android.widget.Toast.LENGTH_SHORT).show();
+        }
+        saveFavs();
+        styleTabs();
+        int keep = grid.getSelectedItemPosition();
+        filter();
+        if (!movies.isEmpty()) {
+            grid.requestFocus();
+            grid.setSelection(Math.max(0, Math.min(keep, movies.size() - 1)));
+        }
+    }
+
+    /** The pop-up when a film is chosen: Play, or add to / remove from favourites. */
+    private void choose(Movie m) {
+        Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(32), dp(28), dp(32), dp(28));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFF1E1530);
+        bg.setCornerRadius(dp(24));
+        box.setBackground(bg);
+        TextView name = new TextView(this);
+        name.setText(m.title);
+        name.setTextSize(24);
+        name.setTypeface(Typeface.DEFAULT_BOLD);
+        name.setTextColor(Color.WHITE);
+        name.setMaxLines(2);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        name.setPadding(dp(4), 0, dp(4), dp(20));
+        box.addView(name);
+        TextView play = popButton("▶   Play", 0xFF6D28D9);
+        boolean fav = isFav(m);
+        TextView favBtn = popButton(fav ? "✕   Remove from favourites" : "★   Add to favourites", fav ? 0xFF7F1D1D : 0xFF3B2A57);
+        play.setOnClickListener(v -> { d.dismiss(); play(m); });
+        favBtn.setOnClickListener(v -> { d.dismiss(); toggleFav(m); });
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(dp(420), dp(64));
+        bp.setMargins(0, dp(8), 0, dp(8));
+        box.addView(play, bp);
+        LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(dp(420), dp(64));
+        fp.setMargins(0, dp(8), 0, dp(8));
+        box.addView(favBtn, fp);
+        d.setContentView(box);
+        if (d.getWindow() != null) d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        d.show();
+        play.requestFocus();
+    }
+
+    private TextView popButton(String label, int color) {
+        TextView b = new TextView(this);
+        b.setText(label);
+        b.setTextSize(21);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setTextColor(Color.WHITE);
+        b.setGravity(Gravity.CENTER_VERTICAL);
+        b.setPadding(dp(24), 0, dp(24), 0);
+        b.setFocusable(true);
+        b.setClickable(true);
+        Runnable paint = () -> {
+            GradientDrawable g = new GradientDrawable();
+            g.setColor(color);
+            g.setCornerRadius(dp(16));
+            if (b.isFocused()) g.setStroke(dp(4), Color.WHITE);
+            b.setBackground(g);
+        };
+        paint.run();
+        b.setOnFocusChangeListener((v, has) -> paint.run());
+        return b;
     }
 
     private void hideKeyboard() {
