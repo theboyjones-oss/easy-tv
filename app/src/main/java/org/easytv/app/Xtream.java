@@ -115,6 +115,10 @@ final class Xtream {
         return m;
     }
 
+    static JSONObject vodInfo(Store st, int vodId) throws Exception {
+        return new JSONObject(get(api(st, "&action=get_vod_info&vod_id=" + vodId)));
+    }
+
     static JSONObject seriesInfo(Store st, int seriesId) throws Exception {
         return new JSONObject(get(api(st, "&action=get_series_info&series_id=" + seriesId)));
     }

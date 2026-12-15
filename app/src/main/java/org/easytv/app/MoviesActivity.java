@@ -356,13 +356,27 @@ public class MoviesActivity extends Activity {
     private void choose(Movie m) {
         Dialog d = new Dialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout outer = new LinearLayout(this);
+        outer.setOrientation(LinearLayout.HORIZONTAL);
+        outer.setPadding(dp(28), dp(28), dp(32), dp(28));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(series ? 0xFF0E2226 : 0xFF1E1530);
+        bg.setCornerRadius(dp(24));
+        outer.setBackground(bg);
+        android.widget.ImageView poster = new android.widget.ImageView(this);
+        poster.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        poster.setClipToOutline(true);
+        GradientDrawable pbg = new GradientDrawable();
+        pbg.setColor(0xFF2A1F3D);
+        pbg.setCornerRadius(dp(12));
+        poster.setBackground(pbg);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(170), dp(255));
+        plp.setMargins(0, 0, dp(28), 0);
+        outer.addView(poster, plp);
+        Logos.show(m.icon, poster, null);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(32), dp(28), dp(32), dp(28));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFF1E1530);
-        bg.setCornerRadius(dp(24));
-        box.setBackground(bg);
+        outer.addView(box, new LinearLayout.LayoutParams(dp(480), -2));
         TextView name = new TextView(this);
         name.setText(m.title);
         name.setTextSize(24);
@@ -370,8 +384,24 @@ public class MoviesActivity extends Activity {
         name.setTextColor(Color.WHITE);
         name.setMaxLines(2);
         name.setEllipsize(TextUtils.TruncateAt.END);
-        name.setPadding(dp(4), 0, dp(4), dp(20));
+        name.setPadding(dp(4), 0, dp(4), dp(6));
         box.addView(name);
+        TextView meta = new TextView(this);
+        meta.setTextSize(16);
+        meta.setTextColor(0xFFFBBF24);
+        meta.setPadding(dp(4), 0, dp(4), dp(8));
+        meta.setVisibility(View.GONE);
+        box.addView(meta);
+        TextView plot = new TextView(this);
+        plot.setTextSize(16);
+        plot.setTextColor(0xFFD8CFEA);
+        plot.setMaxLines(6);
+        plot.setEllipsize(TextUtils.TruncateAt.END);
+        plot.setLineSpacing(0, 1.15f);
+        plot.setPadding(dp(4), 0, dp(4), dp(16));
+        plot.setText("Loading description…");
+        box.addView(plot);
+        describe(m, meta, plot);
         TextView play = popButton(series ? "▶   Episodes" : "▶   Play", accent);
         boolean fav = isFav(m);
         TextView favBtn = popButton(fav ? "✕   Remove from favourites" : "★   Add to favourites", fav ? 0xFF7F1D1D : 0xFF3B2A57);
@@ -383,10 +413,58 @@ public class MoviesActivity extends Activity {
         LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(dp(420), dp(64));
         fp.setMargins(0, dp(8), 0, dp(8));
         box.addView(favBtn, fp);
-        d.setContentView(box);
+        d.setContentView(outer);
         if (d.getWindow() != null) d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         d.show();
         play.requestFocus();
+    }
+
+    private static final Map<String, String[]> details = new java.util.HashMap<>();
+
+    /** Year, genre, rating, length and the plot, from the IPTV account's own film information. */
+    private void describe(Movie m, TextView meta, TextView plot) {
+        String key = kind + m.id;
+        String[] got = details.get(key);
+        if (got != null) { fill(got, meta, plot); return; }
+        Store st = new Store(this);
+        bg.execute(() -> {
+            String[] r = {"", ""};
+            try {
+                JSONObject o = series ? Xtream.seriesInfo(st, m.id) : Xtream.vodInfo(st, m.id);
+                JSONObject info = o.optJSONObject("info");
+                if (info != null) {
+                    List<String> bits = new ArrayList<>();
+                    String date = first(info, "releasedate", "releaseDate", "release_date", "year");
+                    if (date.length() >= 4 && date.substring(0, 4).matches("\\d{4}")) bits.add(date.substring(0, 4));
+                    String genre = first(info, "genre");
+                    if (!genre.isEmpty()) bits.add(genre.replace(" / ", ", "));
+                    try {
+                        String r10 = first(info, "rating"), r5 = first(info, "rating_5based");
+                        double v = !r10.isEmpty() ? Double.parseDouble(r10) : !r5.isEmpty() ? Double.parseDouble(r5) * 2 : 0;
+                        if (v > 0) bits.add("★ " + String.format(Locale.UK, "%.1f", v));
+                    } catch (Exception ignored) { }
+                    int secs = info.optInt("duration_secs", 0);
+                    if (secs > 0) bits.add(secs / 3600 > 0 ? (secs / 3600) + "h " + (secs % 3600 / 60) + "m" : (secs / 60) + " min");
+                    r[0] = TextUtils.join("   ·   ", bits);
+                    r[1] = first(info, "plot", "description", "overview");
+                }
+            } catch (Exception ignored) { }
+            h.post(() -> { details.put(key, r); fill(r, meta, plot); });
+        });
+    }
+
+    private static String first(JSONObject o, String... keys) {
+        for (String k : keys) {
+            String v = o.optString(k, "").trim();
+            if (!v.isEmpty() && !v.equalsIgnoreCase("null") && !v.equals("0")) return v;
+        }
+        return "";
+    }
+
+    private void fill(String[] r, TextView meta, TextView plot) {
+        meta.setText(r[0]);
+        meta.setVisibility(r[0].isEmpty() ? View.GONE : View.VISIBLE);
+        plot.setText(r[1].isEmpty() ? "No description available." : r[1]);
     }
 
     private TextView popButton(String label, int color) {
