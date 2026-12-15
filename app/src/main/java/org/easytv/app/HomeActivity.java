@@ -72,10 +72,10 @@ public class HomeActivity extends Activity {
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         vpn = new TextView(this);
-        vpn.setTextSize(18);
+        vpn.setTextSize(13);
         vpn.setTypeface(Typeface.DEFAULT_BOLD);
         vpn.setTextColor(Color.WHITE);
-        vpn.setPadding(dp(16), dp(7), dp(18), dp(7));
+        vpn.setPadding(dp(10), dp(4), dp(12), dp(4));
         LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(-2, -2);
         vlp.setMargins(0, 0, dp(24), 0);
         top.addView(vpn, vlp);
@@ -132,7 +132,7 @@ public class HomeActivity extends Activity {
         vpn.setText(on ? "🛡  VPN connected" : "⚠  VPN not connected");
         GradientDrawable g = new GradientDrawable();
         g.setColor(on ? 0xFF15803D : 0xFFB91C1C);
-        g.setCornerRadius(dp(20));
+        g.setCornerRadius(dp(14));
         vpn.setBackground(g);
     }
 

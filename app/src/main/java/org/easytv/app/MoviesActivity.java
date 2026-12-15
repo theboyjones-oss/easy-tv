@@ -111,17 +111,18 @@ public class MoviesActivity extends Activity {
         search = new EditText(this);
         search.setHint(series ? "Search series" : "Search films");
         search.setSingleLine(true);
-        search.setTextSize(20);
+        search.setTextSize(26);
         search.setTextColor(Color.WHITE);
         search.setHintTextColor(0xFF8A7DA3);
         search.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         search.setCompoundDrawablesRelativeWithIntrinsicBounds(android.R.drawable.ic_menu_search, 0, 0, 0);
         search.setCompoundDrawablePadding(dp(8));
-        search.setPadding(dp(16), dp(10), dp(16), dp(10));
+        search.setPadding(dp(22), dp(16), dp(22), dp(16));
+        search.setMinWidth(dp(360));
         GradientDrawable sb = new GradientDrawable();
         sb.setColor(0xFF2A1F3D);
-        sb.setCornerRadius(dp(24));
+        sb.setCornerRadius(dp(32));
         search.setBackground(sb);
         search.setOnFocusChangeListener((v, has) -> sb.setStroke(has ? dp(3) : 0, Color.WHITE));
         search.addTextChangedListener(new TextWatcher() {
