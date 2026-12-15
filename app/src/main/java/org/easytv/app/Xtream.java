@@ -99,6 +99,31 @@ final class Xtream {
         return m;
     }
 
+    static JSONArray seriesList(Store st) throws Exception {
+        return new JSONArray(get(api(st, "&action=get_series")));
+    }
+
+    static Map<String, String> seriesCategories(Store st) {
+        Map<String, String> m = new HashMap<>();
+        try {
+            JSONArray a = new JSONArray(get(api(st, "&action=get_series_categories")));
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject c = a.optJSONObject(i);
+                if (c != null) m.put(c.optString("category_id"), c.optString("category_name"));
+            }
+        } catch (Exception ignored) { }
+        return m;
+    }
+
+    static JSONObject seriesInfo(Store st, int seriesId) throws Exception {
+        return new JSONObject(get(api(st, "&action=get_series_info&series_id=" + seriesId)));
+    }
+
+    static String episodeUrl(Store st, int id, String ext) {
+        String e = ext == null || ext.isEmpty() ? "mp4" : ext;
+        return base(st.server()) + "/series/" + enc(st.user()) + "/" + enc(st.pass()) + "/" + id + "." + e;
+    }
+
     static String movieUrl(Store st, int id, String ext) {
         String e = ext == null || ext.isEmpty() ? "mp4" : ext;
         return base(st.server()) + "/movie/" + enc(st.user()) + "/" + enc(st.pass()) + "/" + id + "." + e;

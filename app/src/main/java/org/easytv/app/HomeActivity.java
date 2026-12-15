@@ -26,7 +26,7 @@ import java.util.Locale;
  * IPTV account. BACK here closes the app.
  */
 public class HomeActivity extends Activity {
-    private LinearLayout live, movies;
+    private LinearLayout live, movies, seriesTile;
     private TextView clock;
     private final Handler h = new Handler(Looper.getMainLooper());
     private final SimpleDateFormat fmt = new SimpleDateFormat("EEEE d MMMM   HH:mm", Locale.UK);
@@ -65,8 +65,9 @@ public class HomeActivity extends Activity {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER);
         live = tile("📺", "Live TV", 0xFFC2410C, () -> startActivity(new Intent(this, MainActivity.class)));
-        movies = tile("🎬", "Movies", 0xFF6D28D9, () -> startActivity(new Intent(this, MoviesActivity.class)));
-        int w = Math.min(dp(400), (int) (getResources().getDisplayMetrics().widthPixels * 0.36f));
+        movies = tile("🎬", "Movies", 0xFF6D28D9, () -> startActivity(new Intent(this, MoviesActivity.class).putExtra("kind", "movie")));
+        seriesTile = tile("🍿", "TV Series", 0xFF0F766E, () -> startActivity(new Intent(this, MoviesActivity.class).putExtra("kind", "series")));
+        int w = Math.min(dp(330), (int) (getResources().getDisplayMetrics().widthPixels * 0.27f));
         int ht = Math.min(dp(300), (int) (getResources().getDisplayMetrics().heightPixels * 0.5f));
         LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(w, ht);
         l1.setMargins(dp(24), 0, dp(24), 0);
@@ -74,8 +75,13 @@ public class HomeActivity extends Activity {
         l2.setMargins(dp(24), 0, dp(24), 0);
         row.addView(live, l1);
         row.addView(movies, l2);
+        LinearLayout.LayoutParams l3 = new LinearLayout.LayoutParams(w, ht);
+        l3.setMargins(dp(24), 0, dp(24), 0);
+        row.addView(seriesTile, l3);
         live.setNextFocusRightId(movies.getId());
         movies.setNextFocusLeftId(live.getId());
+        movies.setNextFocusRightId(seriesTile.getId());
+        seriesTile.setNextFocusLeftId(movies.getId());
         root.addView(row, new FrameLayout.LayoutParams(-1, -1));
 
         setContentView(root);
@@ -95,7 +101,7 @@ public class HomeActivity extends Activity {
         i.setGravity(Gravity.CENTER);
         TextView l = new TextView(this);
         l.setText(label);
-        l.setTextSize(40);
+        l.setTextSize(34);
         l.setTypeface(Typeface.DEFAULT_BOLD);
         l.setTextColor(Color.WHITE);
         l.setGravity(Gravity.CENTER);
@@ -125,7 +131,7 @@ public class HomeActivity extends Activity {
         super.onResume();
         hideBars();
         if (!new Store(this).configured()) { startActivity(new Intent(this, SetupActivity.class)); return; }
-        if (!live.hasFocus() && !movies.hasFocus()) live.requestFocus();
+        if (!live.hasFocus() && !movies.hasFocus() && !seriesTile.hasFocus()) live.requestFocus();
         h.post(tick);
     }
 

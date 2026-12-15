@@ -42,6 +42,12 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|uiMode|density" />
 
         <activity
+            android:name=".SeriesActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|uiMode|density" />
+
+        <activity
             android:name=".MoviePlayerActivity"
             android:exported="false"
             android:screenOrientation="sensorLandscape"

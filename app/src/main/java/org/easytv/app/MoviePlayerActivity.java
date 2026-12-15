@@ -36,6 +36,8 @@ public class MoviePlayerActivity extends Activity {
     private TextView msg;
     private SharedPreferences resume;
     private int id;
+    private boolean episode;
+    private String key;
     private final Handler h = new Handler(Looper.getMainLooper());
 
     @Override
@@ -44,6 +46,8 @@ public class MoviePlayerActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         resume = getSharedPreferences("resume", MODE_PRIVATE);
         id = getIntent().getIntExtra("id", 0);
+        episode = getIntent().getBooleanExtra("episode", false);
+        key = (episode ? "ep" : "") + id;
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
@@ -92,7 +96,11 @@ public class MoviePlayerActivity extends Activity {
         player.addListener(new Player.Listener() {
             @Override public void onPlaybackStateChanged(int s) {
                 if (s == Player.STATE_READY) msg.setVisibility(View.GONE);
-                if (s == Player.STATE_ENDED) { resume.edit().remove(String.valueOf(id)).apply(); finish(); }
+                if (s == Player.STATE_ENDED) {
+                    resume.edit().remove(key).apply();
+                    setResult(RESULT_OK, new android.content.Intent().putExtra("ended", true));
+                    finish();
+                }
             }
 
             @Override public void onPlayerError(PlaybackException e) {
@@ -102,8 +110,9 @@ public class MoviePlayerActivity extends Activity {
             }
         });
         Store st = new Store(this);
-        player.setMediaItem(MediaItem.fromUri(Xtream.movieUrl(st, id, getIntent().getStringExtra("ext"))));
-        long at = resume.getLong(String.valueOf(id), 0);
+        String ext = getIntent().getStringExtra("ext");
+        player.setMediaItem(MediaItem.fromUri(episode ? Xtream.episodeUrl(st, id, ext) : Xtream.movieUrl(st, id, ext)));
+        long at = resume.getLong(key, 0);
         if (at > 0) player.seekTo(at);
         player.prepare();
         player.setPlayWhenReady(true);
@@ -116,8 +125,8 @@ public class MoviePlayerActivity extends Activity {
             long pos = player.getCurrentPosition(), dur = player.getDuration();
             SharedPreferences.Editor e = resume.edit();
             // remember where she was, unless it's barely started or nearly finished
-            if (pos > 60_000 && (dur <= 0 || pos < dur - 5 * 60_000)) e.putLong(String.valueOf(id), pos);
-            else if (dur > 0 && pos >= dur - 5 * 60_000) e.remove(String.valueOf(id));
+            if (pos > 60_000 && (dur <= 0 || pos < dur - 5 * 60_000)) e.putLong(key, pos);
+            else if (dur > 0 && pos >= dur - 5 * 60_000) e.remove(key);
             e.apply();
             player.release();
             player = null;

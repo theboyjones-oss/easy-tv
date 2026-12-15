@@ -41,7 +41,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
-/** All the films in the IPTV account as a poster wall, newest first. OK plays; BACK goes home. */
+/**
+ * A poster wall of everything in the IPTV account, newest first, with search and favourites.
+ * Used for both Movies and TV Series (intent extra "kind" = "movie" or "series").
+ */
 public class MoviesActivity extends Activity {
     static final class Movie {
         final int id; final String title; final String icon; final String ext; final long added;
@@ -49,8 +52,13 @@ public class MoviesActivity extends Activity {
     }
 
     // kept while the app is running so going back into Movies is instant
-    private static List<Movie> cached;
-    private static long cachedAt;
+    private static final Map<String, List<Movie>> cached = new java.util.HashMap<>();
+    private static final Map<String, Long> cachedAt = new java.util.HashMap<>();
+
+    private String kind;
+    private boolean series;
+    private String noun;     // "films" / "series"
+    private int accent;
 
     private static final Pattern ADULT = Pattern.compile("(?i)(adult|xxx|18\\+|\\bporn|\\bsex\\b|for adults)");
     private static final Pattern PREFIX = Pattern.compile("^\\s*(\\|[^|]{1,8}\\||[A-Za-z]{2,4}\\s*[:|\\-]\\s+|\\[[^\\]]{1,8}\\]\\s*)");
@@ -75,20 +83,24 @@ public class MoviesActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        kind = "series".equals(getIntent().getStringExtra("kind")) ? "series" : "movie";
+        series = kind.equals("series");
+        noun = series ? "series" : "films";
+        accent = series ? 0xFF0F766E : 0xFF6D28D9;
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(0xFF120B1C);
+        root.setBackgroundColor(series ? 0xFF07161A : 0xFF120B1C);
         root.setPadding(dp(40), dp(24), dp(40), 0);
 
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
         TextView t = new TextView(this);
-        t.setText("Movies");
+        t.setText(series ? "TV Series" : "Movies");
         t.setTextSize(32);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setTextColor(Color.WHITE);
         head.addView(t);
-        tabAll = tab("All films", () -> setSection(false));
+        tabAll = tab(series ? "All series" : "All films", () -> setSection(false));
         tabFav = tab("★ Favourites", () -> setSection(true));
         LinearLayout.LayoutParams ta = new LinearLayout.LayoutParams(-2, -2);
         ta.setMargins(dp(28), 0, 0, 0);
@@ -97,7 +109,7 @@ public class MoviesActivity extends Activity {
         tf.setMargins(dp(12), 0, 0, 0);
         head.addView(tabFav, tf);
         search = new EditText(this);
-        search.setHint("Search films");
+        search.setHint(series ? "Search series" : "Search films");
         search.setSingleLine(true);
         search.setTextSize(20);
         search.setTextColor(Color.WHITE);
@@ -163,12 +175,12 @@ public class MoviesActivity extends Activity {
         status.setTextSize(24);
         status.setTextColor(Color.WHITE);
         status.setGravity(Gravity.CENTER);
-        status.setText("Loading films…");
+        status.setText("Loading " + noun + "…");
         body.addView(status, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
 
         setContentView(root);
-        favPrefs = getSharedPreferences("favourites", MODE_PRIVATE);
+        favPrefs = getSharedPreferences(series ? "favourites_series" : "favourites", MODE_PRIVATE);
         loadFavs();
         styleTabs();
         load();
@@ -181,12 +193,14 @@ public class MoviesActivity extends Activity {
     }
 
     private void load() {
-        if (cached != null && System.currentTimeMillis() - cachedAt < 6 * 3600_000L) { show(cached); return; }
+        List<Movie> c = cached.get(kind);
+        Long at = cachedAt.get(kind);
+        if (c != null && at != null && System.currentTimeMillis() - at < 6 * 3600_000L) { show(c); return; }
         Store st = new Store(this);
         bg.execute(() -> {
             try {
-                Map<String, String> cats = Xtream.vodCategories(st);
-                JSONArray a = Xtream.vodStreams(st);
+                Map<String, String> cats = series ? Xtream.seriesCategories(st) : Xtream.vodCategories(st);
+                JSONArray a = series ? Xtream.seriesList(st) : Xtream.vodStreams(st);
                 List<Movie> l = new ArrayList<>(a.length());
                 for (int i = 0; i < a.length(); i++) {
                     JSONObject o = a.optJSONObject(i);
@@ -197,13 +211,14 @@ public class MoviesActivity extends Activity {
                     String title = PREFIX.matcher(name).replaceFirst("").trim();
                     if (title.isEmpty()) title = name;
                     long added = 0;
-                    try { added = Long.parseLong(o.optString("added", "0")); } catch (Exception ignored) { }
-                    l.add(new Movie(o.optInt("stream_id"), title, o.optString("stream_icon"), o.optString("container_extension"), added));
+                    try { added = Long.parseLong(o.optString(series ? "last_modified" : "added", "0")); } catch (Exception ignored) { }
+                    if (series) l.add(new Movie(o.optInt("series_id"), title, o.optString("cover"), "", added));
+                    else l.add(new Movie(o.optInt("stream_id"), title, o.optString("stream_icon"), o.optString("container_extension"), added));
                 }
                 l.sort((x, y) -> Long.compare(y.added, x.added));
-                h.post(() -> { cached = l; cachedAt = System.currentTimeMillis(); show(l); });
+                h.post(() -> { cached.put(kind, l); cachedAt.put(kind, System.currentTimeMillis()); show(l); });
             } catch (Exception e) {
-                h.post(() -> { loadFailed = true; if (!showFavs) { status.setText("Couldn't load the films.\nCheck the internet and try again."); status.setVisibility(View.VISIBLE); } });
+                h.post(() -> { loadFailed = true; if (!showFavs) { status.setText("Couldn't load the " + noun + ".\nCheck the internet and try again."); status.setVisibility(View.VISIBLE); } });
             }
         });
     }
@@ -236,20 +251,20 @@ public class MoviesActivity extends Activity {
         }
         adapter.notifyDataSetChanged();
         if (!showFavs && all.isEmpty()) {
-            status.setText(loadFailed ? "Couldn't load the films.\nCheck the internet and try again." : "Loading films…");
+            status.setText(loadFailed ? "Couldn't load the " + noun + ".\nCheck the internet and try again." : "Loading " + noun + "…");
             status.setVisibility(View.VISIBLE);
             count.setText("");
             return;
         }
         boolean loading = false;
-        String noun = showFavs ? " favourites" : " films";
-        count.setText(src.isEmpty() ? "" : q.isEmpty() ? src.size() + noun : movies.size() + " of " + src.size());
+        String unit = showFavs ? " favourites" : " " + noun;
+        count.setText(src.isEmpty() ? "" : q.isEmpty() ? src.size() + unit : movies.size() + " of " + src.size());
         if (loading) { status.setVisibility(View.VISIBLE); return; }
         if (src.isEmpty()) {
-            status.setText(showFavs ? "No favourites yet.\nPress OK on a film and choose Add to favourites." : "No films found on this TV service.");
+            status.setText(showFavs ? "No favourites yet.\nPress OK on " + (series ? "a series" : "a film") + " and choose Add to favourites." : "No " + noun + " found on this TV service.");
             status.setVisibility(View.VISIBLE);
         } else if (movies.isEmpty()) {
-            status.setText("No films match \"" + search.getText().toString().trim() + "\"");
+            status.setText("No " + noun + " match \"" + search.getText().toString().trim() + "\"");
             status.setVisibility(View.VISIBLE);
         } else status.setVisibility(View.GONE);
     }
@@ -277,7 +292,7 @@ public class MoviesActivity extends Activity {
 
     private void styleTab(TextView v, boolean on) {
         GradientDrawable g = new GradientDrawable();
-        g.setColor(on ? 0xFF6D28D9 : 0xFF2A1F3D);
+        g.setColor(on ? accent : 0xFF2A1F3D);
         g.setCornerRadius(dp(24));
         if (v.isFocused()) g.setStroke(dp(3), Color.WHITE);
         v.setBackground(g);
@@ -356,7 +371,7 @@ public class MoviesActivity extends Activity {
         name.setEllipsize(TextUtils.TruncateAt.END);
         name.setPadding(dp(4), 0, dp(4), dp(20));
         box.addView(name);
-        TextView play = popButton("▶   Play", 0xFF6D28D9);
+        TextView play = popButton(series ? "▶   Episodes" : "▶   Play", accent);
         boolean fav = isFav(m);
         TextView favBtn = popButton(fav ? "✕   Remove from favourites" : "★   Add to favourites", fav ? 0xFF7F1D1D : 0xFF3B2A57);
         play.setOnClickListener(v -> { d.dismiss(); play(m); });
@@ -401,6 +416,13 @@ public class MoviesActivity extends Activity {
     }
 
     private void play(Movie m) {
+        if (series) {
+            Intent si = new Intent(this, SeriesActivity.class);
+            si.putExtra("id", m.id);
+            si.putExtra("title", m.title);
+            startActivity(si);
+            return;
+        }
         Intent i = new Intent(this, MoviePlayerActivity.class);
         i.putExtra("id", m.id);
         i.putExtra("ext", m.ext);
