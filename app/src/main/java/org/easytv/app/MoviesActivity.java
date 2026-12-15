@@ -8,7 +8,13 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Editable;
+import android.text.InputType;
 import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -25,6 +31,7 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -44,7 +51,10 @@ public class MoviesActivity extends Activity {
     private static final Pattern ADULT = Pattern.compile("(?i)(adult|xxx|18\\+|\\bporn|\\bsex\\b|for adults)");
     private static final Pattern PREFIX = Pattern.compile("^\\s*(\\|[^|]{1,8}\\||[A-Za-z]{2,4}\\s*[:|\\-]\\s+|\\[[^\\]]{1,8}\\]\\s*)");
 
+    private final List<Movie> all = new ArrayList<>();
     private final List<Movie> movies = new ArrayList<>();
+    private EditText search;
+    private final Runnable doFilter = this::filter;
     private GridView grid;
     private TextView status, count;
     private Adapter adapter;
@@ -70,16 +80,40 @@ public class MoviesActivity extends Activity {
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setTextColor(Color.WHITE);
         head.addView(t);
+        search = new EditText(this);
+        search.setHint("Search films");
+        search.setSingleLine(true);
+        search.setTextSize(20);
+        search.setTextColor(Color.WHITE);
+        search.setHintTextColor(0xFF8A7DA3);
+        search.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        search.setCompoundDrawablesRelativeWithIntrinsicBounds(android.R.drawable.ic_menu_search, 0, 0, 0);
+        search.setCompoundDrawablePadding(dp(8));
+        search.setPadding(dp(16), dp(10), dp(16), dp(10));
+        GradientDrawable sb = new GradientDrawable();
+        sb.setColor(0xFF2A1F3D);
+        sb.setCornerRadius(dp(24));
+        search.setBackground(sb);
+        search.setOnFocusChangeListener((v, has) -> sb.setStroke(has ? dp(3) : 0, Color.WHITE));
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence c, int a, int b2, int d) { }
+            @Override public void onTextChanged(CharSequence c, int a, int b2, int d) { }
+            @Override public void afterTextChanged(Editable e) { h.removeCallbacks(doFilter); h.postDelayed(doFilter, 250); }
+        });
+        search.setOnEditorActionListener((v, action, ev) -> {
+            filter();
+            hideKeyboard();
+            if (!movies.isEmpty()) { grid.requestFocus(); grid.setSelection(0); }
+            return true;
+        });
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, -2, 1);
+        slp.setMargins(dp(28), 0, dp(20), 0);
+        head.addView(search, slp);
         count = new TextView(this);
         count.setTextSize(18);
         count.setTextColor(0xFFA79BBF);
-        count.setPadding(dp(20), 0, 0, 0);
-        head.addView(count, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView hint = new TextView(this);
-        hint.setText("Newest first   ·   OK to watch   ·   BACK for home");
-        hint.setTextSize(16);
-        hint.setTextColor(0xFFA79BBF);
-        head.addView(hint);
+        head.addView(count);
         root.addView(head);
 
         FrameLayout body = new FrameLayout(this);
@@ -156,14 +190,41 @@ public class MoviesActivity extends Activity {
     }
 
     private void show(List<Movie> l) {
-        movies.clear();
-        movies.addAll(l);
-        adapter.notifyDataSetChanged();
-        count.setText(l.size() + " films");
-        if (l.isEmpty()) { status.setText("No films found on this TV service."); return; }
-        status.setVisibility(View.GONE);
+        all.clear();
+        all.addAll(l);
+        if (l.isEmpty()) { status.setText("No films found on this TV service."); count.setText(""); return; }
+        filter();
         grid.requestFocus();
         grid.setSelection(0);
+    }
+
+    private static String norm(String s) {
+        return s.toLowerCase(Locale.UK).replace("&", " and ").replaceAll("[^a-z0-9]+", " ").trim();
+    }
+
+    /** Shows the films whose title contains every word typed, in any order. */
+    private void filter() {
+        String q = norm(search.getText().toString());
+        movies.clear();
+        if (q.isEmpty()) movies.addAll(all);
+        else {
+            String[] words = q.split(" ");
+            for (Movie m : all) {
+                String t = " " + norm(m.title) + " ";
+                boolean ok = true;
+                for (String w : words) if (!t.contains(w)) { ok = false; break; }
+                if (ok) movies.add(m);
+            }
+        }
+        adapter.notifyDataSetChanged();
+        if (!all.isEmpty()) count.setText(q.isEmpty() ? all.size() + " films" : movies.size() + " of " + all.size());
+        if (!all.isEmpty() && movies.isEmpty()) { status.setText("No films match \"" + search.getText().toString().trim() + "\""); status.setVisibility(View.VISIBLE); }
+        else if (!all.isEmpty()) status.setVisibility(View.GONE);
+    }
+
+    private void hideKeyboard() {
+        InputMethodManager im = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (im != null) im.hideSoftInputFromWindow(search.getWindowToken(), 0);
     }
 
     private void play(Movie m) {
