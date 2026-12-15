@@ -83,6 +83,27 @@ final class Xtream {
         return m;
     }
 
+    static JSONArray vodStreams(Store st) throws Exception {
+        return new JSONArray(get(api(st, "&action=get_vod_streams")));
+    }
+
+    static Map<String, String> vodCategories(Store st) {
+        Map<String, String> m = new HashMap<>();
+        try {
+            JSONArray a = new JSONArray(get(api(st, "&action=get_vod_categories")));
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject c = a.optJSONObject(i);
+                if (c != null) m.put(c.optString("category_id"), c.optString("category_name"));
+            }
+        } catch (Exception ignored) { }
+        return m;
+    }
+
+    static String movieUrl(Store st, int id, String ext) {
+        String e = ext == null || ext.isEmpty() ? "mp4" : ext;
+        return base(st.server()) + "/movie/" + enc(st.user()) + "/" + enc(st.pass()) + "/" + id + "." + e;
+    }
+
     static String streamUrl(Store st, int id) {
         String ext = "m3u8".equals(st.format()) ? ".m3u8" : ".ts";
         return base(st.server()) + "/live/" + enc(st.user()) + "/" + enc(st.pass()) + "/" + id + ext;

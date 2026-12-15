@@ -686,18 +686,11 @@ public class MainActivity extends Activity {
         } else openList();
     }
 
+    /** BACK closes the channel list if it's open, otherwise goes back to the home screen. */
     private void onBack() {
         if (listOpen()) closeList();
-        else if (controls.getVisibility() == View.VISIBLE) hideTouchControls();
-        else if (banner.getVisibility() == View.VISIBLE) { h.removeCallbacks(hideBanner); banner.setVisibility(View.GONE); }
-        else if (System.currentTimeMillis() - lastBack < 2500) finish();   // second BACK: close the app
-        else {
-            lastBack = System.currentTimeMillis();
-            android.widget.Toast.makeText(this, "Press BACK again to close NikiTV", android.widget.Toast.LENGTH_SHORT).show();
-        }
+        else finish();
     }
-
-    private long lastBack;
 
     private void onKey(int k) {
         if (listOpen()) {
