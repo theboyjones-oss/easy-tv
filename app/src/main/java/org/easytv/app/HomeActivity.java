@@ -2,6 +2,9 @@ package org.easytv.app;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -27,12 +30,19 @@ import java.util.Locale;
  */
 public class HomeActivity extends Activity {
     private LinearLayout live, movies, seriesTile;
-    private TextView clock;
+    private TextView clock, vpn;
+    private ConnectivityManager cm;
+    private final ConnectivityManager.NetworkCallback netCb = new ConnectivityManager.NetworkCallback() {
+        @Override public void onAvailable(Network n) { h.post(HomeActivity.this::updateVpn); }
+        @Override public void onLost(Network n) { h.post(HomeActivity.this::updateVpn); }
+        @Override public void onCapabilitiesChanged(Network n, NetworkCapabilities c) { h.post(HomeActivity.this::updateVpn); }
+    };
     private final Handler h = new Handler(Looper.getMainLooper());
     private final SimpleDateFormat fmt = new SimpleDateFormat("EEEE d MMMM   HH:mm", Locale.UK);
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             clock.setText(fmt.format(new Date()));
+            updateVpn();
             h.postDelayed(this, 20_000);
         }
     };
@@ -57,9 +67,23 @@ public class HomeActivity extends Activity {
         clock = new TextView(this);
         clock.setTextSize(22);
         clock.setTextColor(0xFFD6CBB8);
+        // VPN status pill, then the clock, top right
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        vpn = new TextView(this);
+        vpn.setTextSize(18);
+        vpn.setTypeface(Typeface.DEFAULT_BOLD);
+        vpn.setTextColor(Color.WHITE);
+        vpn.setPadding(dp(16), dp(7), dp(18), dp(7));
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(-2, -2);
+        vlp.setMargins(0, 0, dp(24), 0);
+        top.addView(vpn, vlp);
+        top.addView(clock);
         FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
-        clp.setMargins(0, dp(38), dp(48), 0);
-        root.addView(clock, clp);
+        clp.setMargins(0, dp(32), dp(48), 0);
+        root.addView(top, clp);
+        cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -85,6 +109,31 @@ public class HomeActivity extends Activity {
         root.addView(row, new FrameLayout.LayoutParams(-1, -1));
 
         setContentView(root);
+    }
+
+    /** True if any network on the device is a VPN (works for any VPN app). */
+    @SuppressWarnings("deprecation")
+    private boolean vpnOn() {
+        if (cm == null) return false;
+        try {
+            Network active = cm.getActiveNetwork();
+            NetworkCapabilities ac = active == null ? null : cm.getNetworkCapabilities(active);
+            if (ac != null && ac.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return true;
+            for (Network n : cm.getAllNetworks()) {
+                NetworkCapabilities c = cm.getNetworkCapabilities(n);
+                if (c != null && c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return true;
+            }
+        } catch (Exception ignored) { }
+        return false;
+    }
+
+    private void updateVpn() {
+        boolean on = vpnOn();
+        vpn.setText(on ? "🛡  VPN connected" : "⚠  VPN not connected");
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(on ? 0xFF15803D : 0xFFB91C1C);
+        g.setCornerRadius(dp(20));
+        vpn.setBackground(g);
     }
 
     private LinearLayout tile(String icon, String label, int color, Runnable open) {
@@ -133,6 +182,7 @@ public class HomeActivity extends Activity {
         if (!new Store(this).configured()) { startActivity(new Intent(this, SetupActivity.class)); return; }
         if (!live.hasFocus() && !movies.hasFocus() && !seriesTile.hasFocus()) live.requestFocus();
         h.post(tick);
+        try { if (cm != null) cm.registerDefaultNetworkCallback(netCb); } catch (Exception ignored) { }
         Updater.check(this, false);
     }
 
@@ -140,6 +190,7 @@ public class HomeActivity extends Activity {
     protected void onPause() {
         super.onPause();
         h.removeCallbacks(tick);
+        try { if (cm != null) cm.unregisterNetworkCallback(netCb); } catch (Exception ignored) { }
     }
 
     @Override
