@@ -133,6 +133,7 @@ public class HomeActivity extends Activity {
         if (!new Store(this).configured()) { startActivity(new Intent(this, SetupActivity.class)); return; }
         if (!live.hasFocus() && !movies.hasFocus() && !seriesTile.hasFocus()) live.requestFocus();
         h.post(tick);
+        Updater.check(this, false);
     }
 
     @Override

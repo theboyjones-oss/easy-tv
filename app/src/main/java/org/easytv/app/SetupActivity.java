@@ -113,6 +113,9 @@ public class SetupActivity extends Activity {
         r2.addView(connect);
         r2.addView(fmt);
         r2.addView(save);
+        Button upd = button("Check for update");
+        upd.setOnClickListener(v -> Updater.check(this, true));
+        r2.addView(upd);
         r2.addView(status, new LinearLayout.LayoutParams(0, -2, 1));
         root.addView(r2);
         showFormat();
