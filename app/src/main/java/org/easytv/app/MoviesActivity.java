@@ -39,7 +39,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.TreeSet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
@@ -70,7 +69,6 @@ public class MoviesActivity extends Activity {
     private String kind, noun;
     private boolean series, loadFailed;
     private int accent, section = ALL, sort = 0;
-    private String catFilter;   // null = every category
 
     private final List<Movie> all = new ArrayList<>();
     private final List<Movie> favs = new ArrayList<>();
@@ -78,7 +76,7 @@ public class MoviesActivity extends Activity {
     private SharedPreferences favPrefs, resume, seriesProgress, seriesTime, ui;
 
     private EditText search;
-    private TextView tabAll, tabCont, tabFav, sortBtn, catBtn, status, count;
+    private TextView tabAll, tabCont, tabFav, sortBtn, status, count;
     private GridView grid;
     private Adapter adapter;
     private int colW;
@@ -160,9 +158,7 @@ public class MoviesActivity extends Activity {
         });
         row2.addView(search, new LinearLayout.LayoutParams(0, -2, 1));
         sortBtn = pill("", this::nextSort);
-        catBtn = pill("", this::pickCategory);
         addPill(row2, sortBtn, 20);
-        addPill(row2, catBtn, 12);
         root.addView(row2);
 
         FrameLayout body = new FrameLayout(this);
@@ -297,7 +293,6 @@ public class MoviesActivity extends Activity {
         String[] words = q.isEmpty() ? new String[0] : q.split(" ");
         movies.clear();
         for (Movie m : src) {
-            if (catFilter != null && !catFilter.equals(m.cat)) continue;
             if (words.length > 0) {
                 String t = " " + norm(m.title) + " ";
                 boolean ok = true;
@@ -321,7 +316,7 @@ public class MoviesActivity extends Activity {
             return;
         }
         String unit = section == FAVS ? " favourites" : section == CONTINUE ? " to carry on" : " " + noun;
-        boolean narrowed = !q.isEmpty() || catFilter != null;
+        boolean narrowed = !q.isEmpty();
         count.setText(src.isEmpty() ? "" : narrowed ? movies.size() + " of " + src.size() : src.size() + unit);
         if (src.isEmpty()) {
             status.setText(section == FAVS
@@ -330,7 +325,7 @@ public class MoviesActivity extends Activity {
                     : "No " + noun + " found on this TV service.");
             status.setVisibility(View.VISIBLE);
         } else if (movies.isEmpty()) {
-            status.setText("Nothing matches.\nTry a different search or category.");
+            status.setText("Nothing matches \"" + search.getText().toString().trim() + "\"");
             status.setVisibility(View.VISIBLE);
         } else status.setVisibility(View.GONE);
     }
@@ -365,15 +360,13 @@ public class MoviesActivity extends Activity {
     }
 
     private void styleControls() {
-        if (tabAll == null || catBtn == null) return;
+        if (tabAll == null || sortBtn == null) return;
         stylePill(tabAll, section == ALL);
         stylePill(tabCont, section == CONTINUE);
         stylePill(tabFav, section == FAVS);
         tabFav.setText("★ Favourites" + (favs.isEmpty() ? "" : " (" + favs.size() + ")"));
         sortBtn.setText("Sort: " + SORTS[sort]);
         stylePill(sortBtn, false);
-        catBtn.setText(catFilter == null ? "Category: All" : catFilter);
-        stylePill(catBtn, catFilter != null);
     }
 
     private void setSection(int s) {
@@ -387,25 +380,6 @@ public class MoviesActivity extends Activity {
         ui.edit().putInt("sort", sort).apply();
         filter();
         grid.setSelection(0);
-    }
-
-    private void pickCategory() {
-        TreeSet<String> set = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-        for (Movie m : all) if (!m.cat.isEmpty()) set.add(m.cat);
-        if (set.isEmpty()) { Toast.makeText(this, "No categories on this TV service", Toast.LENGTH_SHORT).show(); return; }
-        List<String> names = new ArrayList<>();
-        names.add("All categories");
-        names.addAll(set);
-        int checked = catFilter == null ? 0 : Math.max(0, names.indexOf(catFilter));
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Category")
-                .setSingleChoiceItems(names.toArray(new String[0]), checked, (d, w) -> {
-                    catFilter = w == 0 ? null : names.get(w);
-                    d.dismiss();
-                    filter();
-                    grid.setSelection(0);
-                })
-                .show();
     }
 
     private void hideKeyboard() {
