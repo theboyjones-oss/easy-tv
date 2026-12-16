@@ -13,6 +13,8 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import androidx.media3.common.AudioAttributes;
@@ -33,6 +35,12 @@ import androidx.media3.ui.PlayerView;
 public class MoviePlayerActivity extends Activity {
     private ExoPlayer player;
     private PlayerView pv;
+    private MpvPlayer mp;               // mpv (the VyseTV engine); ExoPlayer only if mpv can't run here
+    private FrameLayout root;
+    private LinearLayout bar;
+    private ProgressBar prog;
+    private TextView timeView, stateView;
+    private int drops;
     private TextView msg;
     private SharedPreferences resume;
     private int id;
@@ -49,7 +57,7 @@ public class MoviePlayerActivity extends Activity {
         episode = getIntent().getBooleanExtra("episode", false);
         key = (episode ? "ep" : "") + id;
 
-        FrameLayout root = new FrameLayout(this);
+        root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
         pv = new PlayerView(this);
         pv.setUseController(true);
@@ -70,6 +78,40 @@ public class MoviePlayerActivity extends Activity {
         msg.setPadding(48, 32, 48, 32);
         msg.setText(getIntent().getStringExtra("title"));
         root.addView(msg, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+
+        // the simple control bar used with mpv: title, progress and time
+        bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.VERTICAL);
+        bar.setBackgroundColor(0xCC000000);
+        bar.setPadding(64, 28, 64, 36);
+        TextView t = new TextView(this);
+        t.setTextColor(Color.WHITE);
+        t.setTextSize(24);
+        t.setText(getIntent().getStringExtra("title"));
+        bar.addView(t);
+        prog = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        prog.setMax(1000);
+        prog.setPadding(0, 18, 0, 10);
+        bar.addView(prog, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout row = new LinearLayout(this);
+        stateView = new TextView(this);
+        stateView.setTextColor(Color.WHITE);
+        stateView.setTextSize(20);
+        row.addView(stateView, new LinearLayout.LayoutParams(0, -2, 1));
+        timeView = new TextView(this);
+        timeView.setTextColor(0xFFDDDDDD);
+        timeView.setTextSize(20);
+        row.addView(timeView);
+        bar.addView(row);
+        TextView help = new TextView(this);
+        help.setTextColor(0xFFAAAAAA);
+        help.setTextSize(16);
+        help.setText("OK pause / play   ◀ back 10 s   ▶ forward 30 s   ▼ subtitles");
+        help.setPadding(0, 10, 0, 0);
+        bar.addView(help);
+        bar.setVisibility(View.GONE);
+        root.addView(bar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        root.setOnClickListener(v -> { if (mp != null) { mp.togglePause(); showBar(); } });
         setContentView(root);
     }
 
@@ -77,6 +119,8 @@ public class MoviePlayerActivity extends Activity {
     protected void onStart() {
         super.onStart();
         hideBars();
+        if (startMpv()) return;
+        pv.setVisibility(View.VISIBLE);
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
                 .setUserAgent(Xtream.UA)
                 .setAllowCrossProtocolRedirects(true)
@@ -121,6 +165,14 @@ public class MoviePlayerActivity extends Activity {
     @Override
     protected void onStop() {
         super.onStop();
+        h.removeCallbacks(tick);
+        h.removeCallbacks(hideBar);
+        if (mp != null) {
+            savePosition(mp.positionMs(), mp.durationMs());
+            mp.release();
+            root.removeView(mp.view);
+            mp = null;
+        }
         if (player != null) {
             long pos = player.getCurrentPosition(), dur = player.getDuration();
             SharedPreferences.Editor e = resume.edit();
@@ -136,7 +188,97 @@ public class MoviePlayerActivity extends Activity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
         if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(e);
+        if (mp != null) {
+            if (e.getAction() != KeyEvent.ACTION_DOWN) return true;
+            switch (e.getKeyCode()) {
+                case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER: case KeyEvent.KEYCODE_SPACE:
+                case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE: case KeyEvent.KEYCODE_MEDIA_PLAY: case KeyEvent.KEYCODE_MEDIA_PAUSE:
+                    if (e.getRepeatCount() == 0) mp.togglePause();
+                    break;
+                case KeyEvent.KEYCODE_DPAD_LEFT: case KeyEvent.KEYCODE_MEDIA_REWIND:
+                    mp.seekBy(-10); break;
+                case KeyEvent.KEYCODE_DPAD_RIGHT: case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
+                    mp.seekBy(30); break;
+                case KeyEvent.KEYCODE_DPAD_DOWN: case KeyEvent.KEYCODE_CAPTIONS:
+                    if (e.getRepeatCount() == 0) {
+                        mp.cycleSubtitles();
+                        h.postDelayed(() -> { if (mp != null) { msg.setText(mp.subtitleName()); msg.setVisibility(View.VISIBLE); h.postDelayed(() -> msg.setVisibility(View.GONE), 2000); } }, 300);
+                    }
+                    break;
+                default: return super.dispatchKeyEvent(e);
+            }
+            showBar();
+            return true;
+        }
         return pv.dispatchKeyEvent(e) || super.dispatchKeyEvent(e);
+    }
+
+    // ---------- mpv ----------
+
+    private boolean startMpv() {
+        MpvPlayer m = new MpvPlayer(this, false, new MpvPlayer.Listener() {
+            @Override public void onPlaying() { msg.setVisibility(View.GONE); }
+            @Override public void onBuffering(boolean on) {
+                if (on) { msg.setText("Loading…"); msg.setVisibility(View.VISIBLE); } else msg.setVisibility(View.GONE);
+            }
+            @Override public void onEnded() {
+                long pos = mp == null ? 0 : mp.positionMs(), dur = mp == null ? 0 : mp.durationMs();
+                // stopped well before the end: the connection dropped, so carry on from where it was
+                if (mp != null && dur > 0 && pos < dur - 120_000 && drops++ < 5) { mp.resumeAt(pos / 1000); return; }
+                resume.edit().remove(key).apply();
+                setResult(RESULT_OK, new android.content.Intent().putExtra("ended", true));
+                finish();
+            }
+            @Override public void onError() {
+                msg.setText("Sorry, this film won't play right now.");
+                msg.setVisibility(View.VISIBLE);
+                h.postDelayed(MoviePlayerActivity.this::finish, 3500);
+            }
+        });
+        if (!m.start()) return false;
+        mp = m;
+        pv.setVisibility(View.GONE);
+        root.addView(m.view, 0, new FrameLayout.LayoutParams(-1, -1));
+        Store st = new Store(this);
+        String ext = getIntent().getStringExtra("ext");
+        long at = resume.getLong(key, 0);
+        m.play(episode ? Xtream.episodeUrl(st, id, ext) : Xtream.movieUrl(st, id, ext), at / 1000);
+        h.post(tick);
+        showBar();
+        return true;
+    }
+
+    private final Runnable hideBar = () -> bar.setVisibility(View.GONE);
+
+    private void showBar() {
+        bar.setVisibility(View.VISIBLE);
+        h.removeCallbacks(hideBar);
+        if (mp == null || !mp.isPaused()) h.postDelayed(hideBar, 4000);
+    }
+
+    private final Runnable tick = new Runnable() {
+        @Override public void run() {
+            if (mp == null) return;
+            long pos = mp.positionMs(), dur = mp.durationMs();
+            prog.setProgress(dur > 0 ? (int) (pos * 1000 / dur) : 0);
+            timeView.setText(fmt(pos) + (dur > 0 ? " / " + fmt(dur) : ""));
+            stateView.setText(mp.isPaused() ? "⏸ Paused" : "▶ Playing");
+            if (mp.isPaused() && bar.getVisibility() != View.VISIBLE) showBar();
+            h.postDelayed(this, 500);
+        }
+    };
+
+    private static String fmt(long ms) {
+        long s = ms / 1000, hh = s / 3600, mm = (s / 60) % 60, ss = s % 60;
+        return hh > 0 ? String.format(java.util.Locale.UK, "%d:%02d:%02d", hh, mm, ss) : String.format(java.util.Locale.UK, "%d:%02d", mm, ss);
+    }
+
+    private void savePosition(long pos, long dur) {
+        SharedPreferences.Editor e = resume.edit();
+        // remember where she was, unless it's barely started or nearly finished
+        if (pos > 60_000 && (dur <= 0 || pos < dur - 5 * 60_000)) e.putLong(key, pos);
+        else if (dur > 0 && pos >= dur - 5 * 60_000) e.remove(key);
+        e.apply();
     }
 
     @SuppressWarnings("deprecation")

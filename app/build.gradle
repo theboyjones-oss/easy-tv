@@ -6,10 +6,18 @@ android {
     namespace 'org.easytv.app'
     compileSdk 37
 
+    packaging {
+        jniLibs {
+            pickFirsts += ['**/libc++_shared.so']   // both mpv and FFmpeg carry this one
+            useLegacyPackaging = true
+        }
+    }
+
     defaultConfig {
         applicationId "org.easytv.app"
         minSdk 26
         targetSdk 34
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
         // Every GitHub build gets a higher number, so Android accepts it as an update
         def run = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
         versionCode run
@@ -55,4 +63,6 @@ dependencies {
     implementation "androidx.media3:media3-ui:$media3"
     // FFmpeg sound decoders (AC-3, E-AC-3 etc.) so every channel has sound. GPL-3.0.
     implementation 'org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1'
+    // mpv (libmpv + FFmpeg): the main player, the same engine as VyseTV and Onesie. GPL-3.0.
+    implementation 'dev.jdtech.mpv:libmpv:1.1.0'
 }

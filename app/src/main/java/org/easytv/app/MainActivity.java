@@ -72,6 +72,8 @@ public class MainActivity extends Activity {
     private Store store;
     private ExoPlayer player;
     private PlayerView pv;
+    private MpvPlayer mp;              // mpv (the VyseTV engine); ExoPlayer only if mpv can't run here
+    private boolean mpvBroken;
     private final Handler h = new Handler(Looper.getMainLooper());
     private final ExecutorService bg = Executors.newSingleThreadExecutor();
     private final ExecutorService epgBg = Executors.newSingleThreadExecutor();
@@ -140,6 +142,11 @@ public class MainActivity extends Activity {
         started = false;
         h.removeCallbacks(playPending);
         if (player != null) { player.release(); player = null; }
+        if (mp != null) {
+            mp.release();
+            if (mp.view.getParent() != null) ((ViewGroup) mp.view.getParent()).removeView(mp.view);
+            mp = null;
+        }
     }
 
     @Override
@@ -398,13 +405,33 @@ public class MainActivity extends Activity {
         if (!started) return;
         if (chans.isEmpty()) { showStatus("No Freeview channels were found on this TV service."); return; }
         Channels.Ch now = chans.get(cur);
-        if (was == null || player == null || was.streamId != now.streamId) play(cur);
+        if (was == null || (player == null && mp == null) || was.streamId != now.streamId) play(cur);
     }
 
     // ---------------------------------------------------------------- playing
 
     private void ensurePlayer() {
-        if (player != null) return;
+        if (player != null || mp != null) return;
+        if (!mpvBroken) {
+            MpvPlayer m = new MpvPlayer(this, true, new MpvPlayer.Listener() {
+                @Override public void onPlaying() { retries = 0; h.removeCallbacks(showTuning); hideStatus(); }
+                @Override public void onBuffering(boolean on) {
+                    h.removeCallbacks(showTuning);
+                    if (on) h.postDelayed(showTuning, 900); else hideStatus();
+                }
+                @Override public void onEnded() { reconnect(); }   // a live stream "ending" means it dropped
+                @Override public void onError() { reconnect(); }
+            });
+            if (m.start()) {
+                mp = m;
+                ViewGroup root = (ViewGroup) pv.getParent();
+                root.addView(m.view, 0, new FrameLayout.LayoutParams(-1, -1));
+                pv.setVisibility(View.GONE);
+                return;
+            }
+            mpvBroken = true;
+            pv.setVisibility(View.VISIBLE);
+        }
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
                 .setUserAgent(Xtream.UA)
                 .setAllowCrossProtocolRedirects(true)
@@ -435,7 +462,7 @@ public class MainActivity extends Activity {
 
     /** Live streams drop now and then: quietly try again, and only say something if it keeps failing. */
     private void reconnect() {
-        if (player == null) return;
+        if (player == null && mp == null) return;
         retries++;
         if (retries > 8) {
             h.removeCallbacks(showTuning);
@@ -444,6 +471,7 @@ public class MainActivity extends Activity {
         }
         if (retries > 2) showStatus("Reconnecting…");
         h.postDelayed(() -> {
+            if (mp != null) { mp.retry(); return; }
             if (player == null) return;
             player.seekToDefaultPosition();
             player.prepare();
@@ -460,6 +488,12 @@ public class MainActivity extends Activity {
         retries = 0;
         hideStatus();
         ensurePlayer();
+        if (mp != null) {
+            mp.play(Xtream.streamUrl(store, c.streamId), 0);
+            showBanner();
+            fetchEpg(c.streamId);
+            return;
+        }
         MediaItem item = new MediaItem.Builder()
                 .setUri(Xtream.streamUrl(store, c.streamId))
                 .setMimeType("m3u8".equals(store.format()) ? MimeTypes.APPLICATION_M3U8 : MimeTypes.VIDEO_MP2T)
