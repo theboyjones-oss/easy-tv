@@ -107,6 +107,36 @@ public class MainActivity extends Activity {
     private final Runnable commitDigits = this::commitDigits;
     private final Runnable hideNumBox = () -> numBox.setVisibility(View.GONE);
 
+    // "Are you still watching?" after 4 hours without a button press
+    private long lastInput = System.currentTimeMillis();
+    private boolean asking;
+    private final Runnable stillWatching = new Runnable() {
+        @Override public void run() {
+            if (player != null && player.isPlaying() && !asking
+                    && System.currentTimeMillis() - lastInput > MoviePlayerActivity.STILL_WATCHING_MS) askStillWatching();
+            h.postDelayed(this, 60_000);
+        }
+    };
+
+    private void askStillWatching() {
+        asking = true;
+        if (player != null) player.stop();
+        closeList();
+        new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Are you still watching?")
+                .setMessage("Live TV paused after 4 hours without a button press.")
+                .setPositiveButton("Keep watching", (d, w) -> play(cur))
+                .setNegativeButton("Stop", (d, w) -> finish())
+                .setOnDismissListener(d -> { asking = false; lastInput = System.currentTimeMillis(); })
+                .show();
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+        lastInput = System.currentTimeMillis();
+        return super.dispatchTouchEvent(e);
+    }
+
     // ---------------------------------------------------------------- set-up
 
     @Override
@@ -123,6 +153,9 @@ public class MainActivity extends Activity {
     protected void onStart() {
         super.onStart();
         started = true;
+        lastInput = System.currentTimeMillis();
+        h.removeCallbacks(stillWatching);
+        h.postDelayed(stillWatching, 60_000);
         hideSystemBars();
         if (!store.configured()) { openSetup(); return; }
         int lcn = 1;   // always open on channel 1 (BBC One), or the first channel if 1 isn't there
@@ -139,6 +172,7 @@ public class MainActivity extends Activity {
         super.onStop();
         started = false;
         h.removeCallbacks(playPending);
+        h.removeCallbacks(stillWatching);
         if (player != null) { player.release(); player = null; }
     }
 
@@ -646,6 +680,8 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
+        lastInput = System.currentTimeMillis();
+        if (asking) return super.dispatchKeyEvent(e);
         int k = e.getKeyCode();
         switch (k) {
             case KeyEvent.KEYCODE_VOLUME_UP: case KeyEvent.KEYCODE_VOLUME_DOWN: case KeyEvent.KEYCODE_VOLUME_MUTE:
