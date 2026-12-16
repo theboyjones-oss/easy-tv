@@ -183,6 +183,26 @@ public class HomeActivity extends Activity {
         if (!live.hasFocus() && !movies.hasFocus() && !seriesTile.hasFocus()) live.requestFocus();
         h.post(tick);
         try { if (cm != null) cm.registerDefaultNetworkCallback(netCb); } catch (Exception ignored) { }
+        String crash = App.lastCrash(this);
+        if (crash != null) {
+            // keep it short enough to read on the TV: the error and the first lines of where it happened
+            String[] lines = crash.split("\n");
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < lines.length && i < 14; i++) sb.append(lines[i].trim()).append('\n');
+            android.widget.TextView tv = new android.widget.TextView(this);
+            tv.setText(sb.toString());
+            tv.setTextSize(13);
+            tv.setTextIsSelectable(true);
+            tv.setPadding(dp(20), dp(12), dp(20), dp(12));
+            android.widget.ScrollView sv = new android.widget.ScrollView(this);
+            sv.addView(tv);
+            new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle("NikiTV closed unexpectedly last time")
+                    .setView(sv)
+                    .setPositiveButton("OK", null)
+                    .show();
+            return;
+        }
         Updater.check(this, false);
     }
 
