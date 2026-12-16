@@ -83,6 +83,43 @@ final class Xtream {
         return m;
     }
 
+    /**
+     * Reads a big list (films, series) piece by piece straight from the server, keeping only the
+     * fields asked for. Far lighter than loading the whole reply into memory first.
+     */
+    static void readList(Store st, String action, java.util.Set<String> wanted,
+                         java.util.function.Consumer<Map<String, String>> each) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(api(st, "&action=" + action)).openConnection();
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(90000);
+        c.setInstanceFollowRedirects(true);
+        c.setRequestProperty("User-Agent", UA);
+        try (InputStream in = new java.io.BufferedInputStream(c.getInputStream(), 65536);
+             android.util.JsonReader r = new android.util.JsonReader(new java.io.InputStreamReader(in, StandardCharsets.UTF_8))) {
+            r.setLenient(true);
+            if (r.peek() != android.util.JsonToken.BEGIN_ARRAY) throw new IOException("Unexpected reply");
+            r.beginArray();
+            while (r.hasNext()) {
+                if (r.peek() != android.util.JsonToken.BEGIN_OBJECT) { r.skipValue(); continue; }
+                Map<String, String> o = new HashMap<>();
+                r.beginObject();
+                while (r.hasNext()) {
+                    String k = r.nextName();
+                    android.util.JsonToken t = r.peek();
+                    if (!wanted.contains(k) || t == android.util.JsonToken.BEGIN_ARRAY || t == android.util.JsonToken.BEGIN_OBJECT) { r.skipValue(); continue; }
+                    if (t == android.util.JsonToken.NULL) { r.nextNull(); continue; }
+                    if (t == android.util.JsonToken.BOOLEAN) { o.put(k, r.nextBoolean() ? "1" : "0"); continue; }
+                    o.put(k, r.nextString());
+                }
+                r.endObject();
+                each.accept(o);
+            }
+            r.endArray();
+        } finally {
+            c.disconnect();
+        }
+    }
+
     static JSONArray vodStreams(Store st) throws Exception {
         return new JSONArray(get(api(st, "&action=get_vod_streams")));
     }

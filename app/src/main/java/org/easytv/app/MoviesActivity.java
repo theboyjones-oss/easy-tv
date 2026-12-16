@@ -223,42 +223,118 @@ public class MoviesActivity extends Activity {
         bg.shutdownNow();
     }
 
+    private static final java.util.Set<String> FIELDS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "name", "stream_id", "series_id", "stream_icon", "cover", "container_extension", "added",
+            "last_modified", "rating", "rating_5based", "category_id", "is_adult"));
+
+    /**
+     * Shows the saved copy straight away (if there is one), then quietly fetches a fresh list
+     * from the server in the background and swaps it in.
+     */
     private void load() {
         List<Movie> c = cached.get(kind);
         Long at = cachedAt.get(kind);
         if (c != null && at != null && System.currentTimeMillis() - at < 6 * 3600_000L) { show(c); return; }
         Store st = new Store(this);
+        boolean hadMem = c != null;
+        if (hadMem) show(c);
         bg.execute(() -> {
+            List<Movie> disk = hadMem ? null : readDisk();
+            if (disk != null && !disk.isEmpty()) h.post(() -> { cached.put(kind, disk); show(disk); });
+            final boolean showing = hadMem || (disk != null && !disk.isEmpty());
             try {
                 Map<String, String> cats = series ? Xtream.seriesCategories(st) : Xtream.vodCategories(st);
-                JSONArray a = series ? Xtream.seriesList(st) : Xtream.vodStreams(st);
-                List<Movie> l = new ArrayList<>(a.length());
-                for (int i = 0; i < a.length(); i++) {
-                    JSONObject o = a.optJSONObject(i);
-                    if (o == null) continue;
-                    String name = o.optString("name");
-                    String cat = cats.get(o.optString("category_id"));
-                    if ("1".equals(o.optString("is_adult")) || (cat != null && ADULT.matcher(cat).find()) || ADULT.matcher(name).find()) continue;
+                List<Movie> l = new ArrayList<>();
+                Xtream.readList(st, series ? "get_series" : "get_vod_streams", FIELDS, o -> {
+                    String name = o.get("name");
+                    if (name == null) return;
+                    String cat = cats.get(o.get("category_id"));
+                    if ("1".equals(o.get("is_adult")) || (cat != null && ADULT.matcher(cat).find()) || ADULT.matcher(name).find()) return;
                     String title = PREFIX.matcher(name).replaceFirst("").trim();
                     if (title.isEmpty()) title = name;
-                    long added = 0;
-                    try { added = Long.parseLong(o.optString(series ? "last_modified" : "added", "0")); } catch (Exception ignored) { }
-                    double rating = 0;
-                    try {
-                        String r10 = o.optString("rating", ""), r5 = o.optString("rating_5based", "");
-                        if (!r10.isEmpty() && !r10.equals("null")) rating = Double.parseDouble(r10);
-                        else if (!r5.isEmpty() && !r5.equals("null")) rating = Double.parseDouble(r5) * 2;
-                    } catch (Exception ignored) { }
-                    String catName = cat == null ? "" : PREFIX.matcher(cat).replaceFirst("").trim();
-                    if (series) l.add(new Movie(o.optInt("series_id"), title, o.optString("cover"), "", added, rating, catName));
-                    else l.add(new Movie(o.optInt("stream_id"), title, o.optString("stream_icon"), o.optString("container_extension"), added, rating, catName));
-                }
-                h.post(() -> { cached.put(kind, l); cachedAt.put(kind, System.currentTimeMillis()); show(l); });
-            } catch (Exception e) {
-                h.post(() -> { loadFailed = true; filter(); });
+                    long added = parseLong(o.get(series ? "last_modified" : "added"));
+                    double rating = parseDouble(o.get("rating"));
+                    if (rating <= 0) rating = parseDouble(o.get("rating_5based")) * 2;
+                    int id = (int) parseLong(o.get(series ? "series_id" : "stream_id"));
+                    if (id == 0) return;
+                    String icon = o.get(series ? "cover" : "stream_icon");
+                    String ext = series ? "" : o.get("container_extension");
+                    l.add(new Movie(id, title, icon == null ? "" : icon, ext == null ? "" : ext, added, rating, ""));
+                });
+                writeDisk(l);
+                h.post(() -> {
+                    cached.put(kind, l);
+                    cachedAt.put(kind, System.currentTimeMillis());
+                    if (!showing) show(l); else swapIn(l);
+                });
+            } catch (Throwable e) {
+                h.post(() -> {
+                    if (!showing) { loadFailed = true; filter(); }
+                });
             }
         });
     }
+
+    private static long parseLong(String s) {
+        if (s == null) return 0;
+        try { return Long.parseLong(s.trim()); } catch (Exception e) {
+            try { return (long) Double.parseDouble(s.trim()); } catch (Exception e2) { return 0; }
+        }
+    }
+
+    private static double parseDouble(String s) {
+        if (s == null) return 0;
+        try { return Double.parseDouble(s.trim()); } catch (Exception e) { return 0; }
+    }
+
+    /** Replaces the list with a fresher one without jumping her back to the top. */
+    private void swapIn(List<Movie> l) {
+        all.clear();
+        all.addAll(l);
+        int keep = grid.getSelectedItemPosition();
+        filter();
+        if (keep >= 0 && keep < movies.size()) grid.setSelection(keep);
+    }
+
+    private java.io.File diskFile() { return new java.io.File(getFilesDir(), "list_" + kind + ".bin"); }
+
+    private List<Movie> readDisk() {
+        java.io.File f = diskFile();
+        if (!f.exists()) return null;
+        try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.BufferedInputStream(new java.io.FileInputStream(f), 65536))) {
+            if (in.readInt() != 1) return null;
+            int n = in.readInt();
+            List<Movie> l = new ArrayList<>(n);
+            for (int i = 0; i < n; i++) {
+                l.add(new Movie(in.readInt(), in.readUTF(), in.readUTF(), in.readUTF(), in.readLong(), in.readDouble(), ""));
+            }
+            return l;
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
+    private void writeDisk(List<Movie> l) {
+        java.io.File tmp = new java.io.File(getFilesDir(), "list_" + kind + ".tmp");
+        try (java.io.DataOutputStream out = new java.io.DataOutputStream(new java.io.BufferedOutputStream(new java.io.FileOutputStream(tmp), 65536))) {
+            out.writeInt(1);
+            out.writeInt(l.size());
+            for (Movie m : l) {
+                out.writeInt(m.id);
+                out.writeUTF(cut(m.title));
+                out.writeUTF(cut(m.icon));
+                out.writeUTF(cut(m.ext));
+                out.writeLong(m.added);
+                out.writeDouble(m.rating);
+            }
+        } catch (Throwable e) {
+            tmp.delete();
+            return;
+        }
+        tmp.renameTo(diskFile());
+    }
+
+    private static String cut(String s) { return s == null ? "" : s.length() > 2000 ? s.substring(0, 2000) : s; }
 
     private void show(List<Movie> l) {
         all.clear();
