@@ -260,7 +260,6 @@ public class SeriesActivity extends Activity {
         lastSeason = s;
         lastEp = i;
         progress.edit().putString(String.valueOf(seriesId), s + ":" + i).apply();
-        getSharedPreferences("series_time", MODE_PRIVATE).edit().putLong(String.valueOf(seriesId), System.currentTimeMillis()).apply();
         adapter.notifyDataSetChanged();
         Intent in = new Intent(this, MoviePlayerActivity.class);
         in.putExtra("id", e.id);
@@ -280,77 +279,8 @@ public class SeriesActivity extends Activity {
         if (i >= seasons.get(s).size()) { s++; i = 0; }
         if (s >= seasons.size()) return;   // that was the last episode
         selectSeason(s, i);
-        countdown(s, i);
-    }
-
-    /** "Next episode in 10…" with Play now / Cancel, then it starts by itself. */
-    private void countdown(int s, int i) {
-        Ep e = seasons.get(s).get(i);
-        android.app.Dialog d = new android.app.Dialog(this);
-        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(32), dp(28), dp(32), dp(28));
-        GradientDrawable bgd = new GradientDrawable();
-        bgd.setColor(0xFF0E2226);
-        bgd.setCornerRadius(dp(24));
-        box.setBackground(bgd);
-        TextView what = new TextView(this);
-        what.setText(seasonNames.get(s) + ", episode " + e.num + "\n" + e.title);
-        what.setTextSize(22);
-        what.setTypeface(Typeface.DEFAULT_BOLD);
-        what.setTextColor(Color.WHITE);
-        box.addView(what);
-        TextView when = new TextView(this);
-        when.setTextSize(18);
-        when.setTextColor(0xFF5EEAD4);
-        when.setPadding(0, dp(8), 0, dp(18));
-        box.addView(when);
-        LinearLayout row = new LinearLayout(this);
-        TextView now = dlgButton("▶  Play now", ACCENT);
-        TextView cancel = dlgButton("Cancel", 0xFF16302F);
-        LinearLayout.LayoutParams a = new LinearLayout.LayoutParams(dp(220), dp(58));
-        a.setMargins(0, 0, dp(16), 0);
-        row.addView(now, a);
-        row.addView(cancel, new LinearLayout.LayoutParams(dp(180), dp(58)));
-        box.addView(row);
-        d.setContentView(box);
-        if (d.getWindow() != null) d.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-        final int[] left = {10};
-        final Runnable[] step = new Runnable[1];
-        step[0] = () -> {
-            if (left[0] <= 0) { d.dismiss(); play(s, i); return; }
-            when.setText("Next episode in " + left[0] + "…");
-            left[0]--;
-            h.postDelayed(step[0], 1000);
-        };
-        now.setOnClickListener(v -> { h.removeCallbacks(step[0]); d.dismiss(); play(s, i); });
-        cancel.setOnClickListener(v -> { h.removeCallbacks(step[0]); d.dismiss(); });
-        d.setOnCancelListener(x -> h.removeCallbacks(step[0]));
-        d.show();
-        now.requestFocus();
-        step[0].run();
-    }
-
-    private TextView dlgButton(String label, int color) {
-        TextView b = new TextView(this);
-        b.setText(label);
-        b.setTextSize(19);
-        b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setTextColor(Color.WHITE);
-        b.setGravity(Gravity.CENTER);
-        b.setFocusable(true);
-        b.setClickable(true);
-        Runnable paint = () -> {
-            GradientDrawable g = new GradientDrawable();
-            g.setColor(color);
-            g.setCornerRadius(dp(16));
-            if (b.isFocused()) g.setStroke(dp(4), Color.WHITE);
-            b.setBackground(g);
-        };
-        paint.run();
-        b.setOnFocusChangeListener((v, has) -> paint.run());
-        return b;
+        final int fs = s, fi = i;
+        h.postDelayed(() -> play(fs, fi), 400);
     }
 
     private final class EpAdapter extends BaseAdapter {
