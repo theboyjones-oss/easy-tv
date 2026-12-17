@@ -8,6 +8,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -47,6 +48,104 @@ public class MoviePlayerActivity extends Activity {
     private boolean episode;
     private String key;
     private final Handler h = new Handler(Looper.getMainLooper());
+
+    // ---- phone touch: tap left/right half = back/forward 30 s, slide sideways = seek, hold = controls
+    private TextView seekLabel;
+    private float downX, downY;
+    private long downAt, slideFrom, slideTo;
+    private boolean sliding, held, touchTracking;
+    private final Runnable hideSeekLabel = () -> seekLabel.setVisibility(View.GONE);
+    private final Runnable holdForControls = () -> { held = true; showControls(); };
+
+    private long posMs() { return mp != null ? mp.positionMs() : player != null ? player.getCurrentPosition() : 0; }
+
+    private long durMs() {
+        if (mp != null) return mp.durationMs();
+        if (player != null) { long d = player.getDuration(); return d > 0 ? d : 0; }
+        return 0;
+    }
+
+    private void seekToMs(long ms) {
+        long d = durMs();
+        long t = Math.max(0, d > 0 ? Math.min(ms, d - 1000) : ms);
+        if (mp != null) mp.seekTo(t / 1000);
+        else if (player != null) player.seekTo(t);
+    }
+
+    private boolean controlsShowing() {
+        if (mp != null) return bar.getVisibility() == View.VISIBLE;
+        return pv.isControllerFullyVisible();
+    }
+
+    private void showControls() {
+        if (mp != null) showBar(); else pv.showController();
+    }
+
+    private void flashLabel(String text, long ms) {
+        seekLabel.setText(text);
+        seekLabel.setVisibility(View.VISIBLE);
+        h.removeCallbacks(hideSeekLabel);
+        if (ms > 0) h.postDelayed(hideSeekLabel, ms);
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent e) {
+        // with the controls showing, touches work them as normal
+        if ((mp == null && player == null) || (!touchTracking && controlsShowing() && e.getActionMasked() == MotionEvent.ACTION_DOWN))
+            return super.dispatchTouchEvent(e);
+        if (!touchTracking && e.getActionMasked() != MotionEvent.ACTION_DOWN) return super.dispatchTouchEvent(e);
+        float density = getResources().getDisplayMetrics().density;
+        int width = root.getWidth() > 0 ? root.getWidth() : getResources().getDisplayMetrics().widthPixels;
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                touchTracking = true;
+                downX = e.getX();
+                downY = e.getY();
+                downAt = System.currentTimeMillis();
+                sliding = false;
+                held = false;
+                slideFrom = posMs();
+                h.postDelayed(holdForControls, 600);
+                return true;
+            case MotionEvent.ACTION_MOVE: {
+                float dx = e.getX() - downX, dy = e.getY() - downY;
+                if (!sliding && Math.abs(dx) > 24 * density && Math.abs(dx) > Math.abs(dy) * 1.2f && !held) {
+                    sliding = true;
+                    h.removeCallbacks(holdForControls);
+                }
+                if (Math.hypot(dx, dy) > 12 * density) h.removeCallbacks(holdForControls);
+                if (sliding) {
+                    // a full swipe across the screen moves 5 minutes
+                    slideTo = Math.max(0, slideFrom + (long) (dx / width * 300_000));
+                    long d = durMs();
+                    if (d > 0) slideTo = Math.min(slideTo, d - 1000);
+                    long diff = slideTo - slideFrom;
+                    flashLabel((diff >= 0 ? "▶▶  " : "◀◀  ") + fmt(slideTo) + "\n" + (diff >= 0 ? "+" : "−") + fmt(Math.abs(diff)), 0);
+                }
+                return true;
+            }
+            case MotionEvent.ACTION_UP: {
+                touchTracking = false;
+                h.removeCallbacks(holdForControls);
+                if (sliding) {
+                    seekToMs(slideTo);
+                    h.postDelayed(hideSeekLabel, 700);
+                } else if (!held && System.currentTimeMillis() - downAt < 400) {
+                    boolean forward = e.getX() > width / 2f;
+                    seekToMs(posMs() + (forward ? 30_000 : -30_000));
+                    flashLabel(forward ? "+30 s  ▶▶" : "◀◀  −30 s", 800);
+                }
+                return true;
+            }
+            case MotionEvent.ACTION_CANCEL:
+                touchTracking = false;
+                h.removeCallbacks(holdForControls);
+                if (sliding) h.post(hideSeekLabel);
+                return true;
+            default:
+                return true;
+        }
+    }
 
     @Override
     protected void onCreate(Bundle b) {
@@ -112,6 +211,20 @@ public class MoviePlayerActivity extends Activity {
         bar.setVisibility(View.GONE);
         root.addView(bar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         root.setOnClickListener(v -> { if (mp != null) { mp.togglePause(); showBar(); } });
+
+        // big "+30s" / "1:02:10" label for touch seeking on phones
+        seekLabel = new TextView(this);
+        seekLabel.setTextSize(30);
+        seekLabel.setTextColor(Color.WHITE);
+        seekLabel.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        seekLabel.setGravity(Gravity.CENTER);
+        android.graphics.drawable.GradientDrawable sg = new android.graphics.drawable.GradientDrawable();
+        sg.setColor(0xB3000000);
+        sg.setCornerRadius(40);
+        seekLabel.setBackground(sg);
+        seekLabel.setPadding(48, 20, 48, 20);
+        seekLabel.setVisibility(View.GONE);
+        root.addView(seekLabel, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         setContentView(root);
     }
 
@@ -119,6 +232,12 @@ public class MoviePlayerActivity extends Activity {
     protected void onStart() {
         super.onStart();
         hideBars();
+        // first time on a phone: say how the touch controls work
+        SharedPreferences tips = getSharedPreferences("tips", MODE_PRIVATE);
+        if (getPackageManager().hasSystemFeature("android.hardware.touchscreen") && !tips.getBoolean("touchSeek", false)) {
+            tips.edit().putBoolean("touchSeek", true).apply();
+            android.widget.Toast.makeText(this, "Tap left or right to skip 30 seconds.\nSlide sideways to move through the film.\nPress and hold for the controls.", android.widget.Toast.LENGTH_LONG).show();
+        }
         if (startMpv()) return;
         pv.setVisibility(View.VISIBLE);
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()

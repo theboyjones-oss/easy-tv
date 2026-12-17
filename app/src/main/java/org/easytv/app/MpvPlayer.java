@@ -117,6 +117,7 @@ public class MpvPlayer implements SurfaceHolder.Callback {
     public void togglePause() { try { if (mpv != null) mpv.command(new String[]{"cycle", "pause"}); } catch (Throwable ignored) { } }
     public boolean isPaused() { return paused; }
     public void seekBy(int secs) { try { if (mpv != null) mpv.command(new String[]{"seek", String.valueOf(secs), "relative"}); } catch (Throwable ignored) { } }
+    public void seekTo(long secs) { try { if (mpv != null) mpv.command(new String[]{"seek", String.valueOf(Math.max(0, secs)), "absolute"}); } catch (Throwable ignored) { } }
     public void cycleSubtitles() { try { if (mpv != null) mpv.command(new String[]{"cycle", "sid"}); } catch (Throwable ignored) { } }
     public String subtitleName() {
         try {
