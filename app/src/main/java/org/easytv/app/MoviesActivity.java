@@ -354,11 +354,17 @@ public class MoviesActivity extends Activity {
 
     /** The pop-up when a film is chosen: Play, or add to / remove from favourites. */
     private void choose(Movie m) {
+        // fit the pop-up to the screen: a phone held sideways is short, so shrink things there
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        float wDp = dm.widthPixels / dm.density, hDp = dm.heightPixels / dm.density;
+        boolean small = hDp < 480;   // phones sideways are ~360-420dp tall; the Shield is 540
+        int posterW = small ? 104 : 170;
+        int boxW = (int) Math.min(480, wDp - posterW - 130);
         Dialog d = new Dialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout outer = new LinearLayout(this);
         outer.setOrientation(LinearLayout.HORIZONTAL);
-        outer.setPadding(dp(28), dp(28), dp(32), dp(28));
+        outer.setPadding(dp(small ? 18 : 28), dp(small ? 16 : 28), dp(small ? 20 : 32), dp(small ? 16 : 28));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(series ? 0xFF0E2226 : 0xFF1E1530);
         bg.setCornerRadius(dp(24));
@@ -370,16 +376,16 @@ public class MoviesActivity extends Activity {
         pbg.setColor(0xFF2A1F3D);
         pbg.setCornerRadius(dp(12));
         poster.setBackground(pbg);
-        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(170), dp(255));
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(posterW), dp(posterW * 1.5f));
         plp.setMargins(0, 0, dp(28), 0);
         outer.addView(poster, plp);
         Logos.show(m.icon, poster, null);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        outer.addView(box, new LinearLayout.LayoutParams(dp(480), -2));
+        outer.addView(box, new LinearLayout.LayoutParams(dp(boxW), -2));
         TextView name = new TextView(this);
         name.setText(m.title);
-        name.setTextSize(24);
+        name.setTextSize(small ? 19 : 24);
         name.setTypeface(Typeface.DEFAULT_BOLD);
         name.setTextColor(Color.WHITE);
         name.setMaxLines(2);
@@ -395,10 +401,11 @@ public class MoviesActivity extends Activity {
         TextView plot = new TextView(this);
         plot.setTextSize(16);
         plot.setTextColor(0xFFD8CFEA);
-        plot.setMaxLines(6);
+        plot.setMaxLines(small ? 3 : 6);
         plot.setEllipsize(TextUtils.TruncateAt.END);
         plot.setLineSpacing(0, 1.15f);
-        plot.setPadding(dp(4), 0, dp(4), dp(16));
+        plot.setPadding(dp(4), 0, dp(4), dp(small ? 10 : 16));
+        if (small) plot.setTextSize(14);
         plot.setText("Loading description…");
         box.addView(plot);
         describe(m, meta, plot);
@@ -407,12 +414,30 @@ public class MoviesActivity extends Activity {
         TextView favBtn = popButton(fav ? "✕   Remove from favourites" : "★   Add to favourites", fav ? 0xFF7F1D1D : 0xFF3B2A57);
         play.setOnClickListener(v -> { d.dismiss(); play(m); });
         favBtn.setOnClickListener(v -> { d.dismiss(); toggleFav(m); });
-        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(dp(420), dp(64));
-        bp.setMargins(0, dp(8), 0, dp(8));
-        box.addView(play, bp);
-        LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(dp(420), dp(64));
-        fp.setMargins(0, dp(8), 0, dp(8));
-        box.addView(favBtn, fp);
+        if (small) {
+            // side by side so both buttons fit on a phone
+            play.setTextSize(17);
+            favBtn.setTextSize(17);
+            favBtn.setText(fav ? "✕  Remove favourite" : "★  Favourite");
+            play.setGravity(Gravity.CENTER);
+            favBtn.setGravity(Gravity.CENTER);
+            play.setPadding(dp(10), 0, dp(10), 0);
+            favBtn.setPadding(dp(10), 0, dp(10), 0);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams a1 = new LinearLayout.LayoutParams(0, dp(52), 1);
+            a1.setMargins(0, 0, dp(10), 0);
+            row.addView(play, a1);
+            row.addView(favBtn, new LinearLayout.LayoutParams(0, dp(52), 1));
+            box.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        } else {
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(Math.min(dp(420), dp(boxW)), dp(64));
+            bp.setMargins(0, dp(8), 0, dp(8));
+            box.addView(play, bp);
+            LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(Math.min(dp(420), dp(boxW)), dp(64));
+            fp.setMargins(0, dp(8), 0, dp(8));
+            box.addView(favBtn, fp);
+        }
         d.setContentView(outer);
         if (d.getWindow() != null) d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         d.show();
