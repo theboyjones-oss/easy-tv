@@ -49,7 +49,8 @@ public class MoviePlayerActivity extends Activity {
     private String key;
     private final Handler h = new Handler(Looper.getMainLooper());
 
-    // ---- phone touch: tap left/right half = back/forward 30 s, slide sideways = seek, hold = controls
+    // ---- phone touch: tap top-left/top-right = back/forward 30 s, tap bottom half (or hold) = controls,
+    //      slide sideways anywhere = seek
     private TextView seekLabel;
     private float downX, downY;
     private long downAt, slideFrom, slideTo;
@@ -131,6 +132,8 @@ public class MoviePlayerActivity extends Activity {
                     seekToMs(slideTo);
                     h.postDelayed(hideSeekLabel, 700);
                 } else if (!held && System.currentTimeMillis() - downAt < 400) {
+                    int height = root.getHeight() > 0 ? root.getHeight() : getResources().getDisplayMetrics().heightPixels;
+                    if (e.getY() > height / 2f) { showControls(); return true; }   // bottom half: the controls
                     boolean forward = e.getX() > width / 2f;
                     seekToMs(posMs() + (forward ? 30_000 : -30_000));
                     flashLabel(forward ? "+30 s  ▶▶" : "◀◀  −30 s", 800);
@@ -234,9 +237,9 @@ public class MoviePlayerActivity extends Activity {
         hideBars();
         // first time on a phone: say how the touch controls work
         SharedPreferences tips = getSharedPreferences("tips", MODE_PRIVATE);
-        if (getPackageManager().hasSystemFeature("android.hardware.touchscreen") && !tips.getBoolean("touchSeek", false)) {
-            tips.edit().putBoolean("touchSeek", true).apply();
-            android.widget.Toast.makeText(this, "Tap left or right to skip 30 seconds.\nSlide sideways to move through the film.\nPress and hold for the controls.", android.widget.Toast.LENGTH_LONG).show();
+        if (getPackageManager().hasSystemFeature("android.hardware.touchscreen") && !tips.getBoolean("touchSeek2", false)) {
+            tips.edit().putBoolean("touchSeek2", true).apply();
+            android.widget.Toast.makeText(this, "Top half: tap left or right to skip 30 seconds.\nBottom half: tap for pause and subtitles.\nSlide sideways to move through the film.", android.widget.Toast.LENGTH_LONG).show();
         }
         if (startMpv()) return;
         pv.setVisibility(View.VISIBLE);
