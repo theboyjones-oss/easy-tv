@@ -121,6 +121,12 @@ public class MpvPlayer implements SurfaceHolder.Callback {
     public void cycleSubtitles() { try { if (mpv != null) mpv.command(new String[]{"cycle", "sid"}); } catch (Throwable ignored) { } }
     public String subtitleName() {
         try {
+            int subs = 0;
+            try {
+                int n = Integer.parseInt(mpv.getPropertyString("track-list/count"));
+                for (int i = 0; i < n; i++) if ("sub".equals(mpv.getPropertyString("track-list/" + i + "/type"))) subs++;
+            } catch (Throwable ignored) { subs = -1; }
+            if (subs == 0) return "No subtitles available for this one";
             String id = mpv.getPropertyString("sid");
             if (id == null || "no".equals(id)) return "Subtitles off";
             String lang = mpv.getPropertyString("current-tracks/sub/lang");

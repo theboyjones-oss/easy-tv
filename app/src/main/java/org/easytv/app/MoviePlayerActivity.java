@@ -210,7 +210,26 @@ public class MoviePlayerActivity extends Activity {
         help.setTextSize(16);
         help.setText("OK pause / play   ◀ back 10 s   ▶ forward 30 s   ▼ subtitles");
         help.setPadding(0, 10, 0, 0);
-        bar.addView(help);
+        android.app.UiModeManager um = (android.app.UiModeManager) getSystemService(UI_MODE_SERVICE);
+        boolean tv = um != null && um.getCurrentModeType() == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION;
+        if (tv) bar.addView(help);
+        else {
+            // phone: real buttons to tap instead of remote-control hints
+            LinearLayout btns = new LinearLayout(this);
+            btns.setOrientation(LinearLayout.HORIZONTAL);
+            btns.setPadding(0, 18, 0, 0);
+            pauseBtn = barButton("⏸  Pause", v -> { if (mp != null) mp.togglePause(); h.postDelayed(this::syncPauseBtn, 250); showBar(); });
+            btns.addView(pauseBtn, barParams());
+            btns.addView(barButton("◀◀  10 s", v -> { if (mp != null) mp.seekBy(-10); showBar(); }), barParams());
+            btns.addView(barButton("30 s  ▶▶", v -> { if (mp != null) mp.seekBy(30); showBar(); }), barParams());
+            btns.addView(barButton("CC  Subtitles", v -> {
+                if (mp == null) return;
+                mp.cycleSubtitles();
+                showBar();
+                h.postDelayed(() -> { if (mp != null) { msg.setText(mp.subtitleName()); msg.setVisibility(View.VISIBLE); h.postDelayed(() -> msg.setVisibility(View.GONE), 2000); } }, 300);
+            }), barParams());
+            bar.addView(btns);
+        }
         bar.setVisibility(View.GONE);
         root.addView(bar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         root.setOnClickListener(v -> { if (mp != null) { mp.togglePause(); showBar(); } });
@@ -371,6 +390,35 @@ public class MoviePlayerActivity extends Activity {
     }
 
     private final Runnable hideBar = () -> bar.setVisibility(View.GONE);
+    private TextView pauseBtn;
+
+    private TextView barButton(String label, View.OnClickListener click) {
+        TextView b = new TextView(this);
+        b.setText(label);
+        b.setTextSize(17);
+        b.setTextColor(Color.WHITE);
+        b.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        b.setGravity(Gravity.CENTER);
+        b.setSingleLine(true);
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setColor(0xFF2D2D2D);
+        g.setCornerRadius(60);
+        b.setBackground(g);
+        b.setClickable(true);
+        b.setOnClickListener(click);
+        return b;
+    }
+
+    private LinearLayout.LayoutParams barParams() {
+        float d = getResources().getDisplayMetrics().density;
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, (int) (48 * d), 1);
+        lp.setMargins(0, 0, (int) (12 * d), 0);
+        return lp;
+    }
+
+    private void syncPauseBtn() {
+        if (pauseBtn != null && mp != null) pauseBtn.setText(mp.isPaused() ? "▶  Play" : "⏸  Pause");
+    }
 
     private void showBar() {
         bar.setVisibility(View.VISIBLE);
@@ -385,6 +433,7 @@ public class MoviePlayerActivity extends Activity {
             prog.setProgress(dur > 0 ? (int) (pos * 1000 / dur) : 0);
             timeView.setText(fmt(pos) + (dur > 0 ? " / " + fmt(dur) : ""));
             stateView.setText(mp.isPaused() ? "⏸ Paused" : "▶ Playing");
+            syncPauseBtn();
             if (mp.isPaused() && bar.getVisibility() != View.VISIBLE) showBar();
             h.postDelayed(this, 500);
         }
