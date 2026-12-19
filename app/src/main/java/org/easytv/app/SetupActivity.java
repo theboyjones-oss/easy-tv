@@ -123,7 +123,7 @@ public class SetupActivity extends Activity {
         LinearLayout r3 = new LinearLayout(this);
         r3.setOrientation(LinearLayout.HORIZONTAL);
         android.content.SharedPreferences sp = Subs.prefs(this);
-        osKey = field("OpenSubtitles API key (for subtitle downloads)", sp.getString("key", ""), false);
+        osKey = field(BuildConfig.OS_KEY.isEmpty() ? "OpenSubtitles API key (for subtitle downloads)" : "OpenSubtitles key: built in (type here to override)", sp.getString("key", ""), false);
         osUser = field("OpenSubtitles username (optional)", sp.getString("user", ""), false);
         osPass = field("Password (optional)", sp.getString("pass", ""), true);
         r3.addView(osKey, new LinearLayout.LayoutParams(0, -2, 2));

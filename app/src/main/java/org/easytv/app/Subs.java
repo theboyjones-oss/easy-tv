@@ -32,7 +32,13 @@ final class Subs {
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("subs", Context.MODE_PRIVATE); }
 
-    static boolean configured(Context c) { return !prefs(c).getString("key", "").trim().isEmpty(); }
+    /** The key typed in Setup, or else the one built into the app from the private GitHub secret. */
+    static String apiKey(Context c) {
+        String k = prefs(c).getString("key", "").trim();
+        return k.isEmpty() ? BuildConfig.OS_KEY : k;
+    }
+
+    static boolean configured(Context c) { return !apiKey(c).isEmpty(); }
 
     private static HttpURLConnection open(Context c, String url, String method) throws IOException {
         HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
@@ -40,7 +46,7 @@ final class Subs {
         h.setReadTimeout(30000);
         h.setInstanceFollowRedirects(true);
         h.setRequestMethod(method);
-        h.setRequestProperty("Api-Key", prefs(c).getString("key", "").trim());
+        h.setRequestProperty("Api-Key", apiKey(c));
         h.setRequestProperty("User-Agent", UA);
         h.setRequestProperty("Accept", "application/json");
         if (token != null) h.setRequestProperty("Authorization", "Bearer " + token);

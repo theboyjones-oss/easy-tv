@@ -22,6 +22,9 @@ android {
         def run = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
         versionCode run
         versionName "1." + run
+        // OpenSubtitles key from the private GitHub secret OPENSUBTITLES_KEY (never written in the code)
+        def osKey = (System.getenv("OPENSUBTITLES_KEY") ?: "").replaceAll('[^A-Za-z0-9_-]', '')
+        buildConfigField "String", "OS_KEY", "\"" + osKey + "\""
     }
 
     // One permanent key (GitHub secrets ETV_KEYSTORE_B64 + ETV_KS_PASS) so every new APK installs over
@@ -43,6 +46,10 @@ android {
             minifyEnabled false
             signingConfig ks ? signingConfigs.easytv : signingConfigs.debug
         }
+    }
+
+    buildFeatures {
+        buildConfig true
     }
 
     lint {

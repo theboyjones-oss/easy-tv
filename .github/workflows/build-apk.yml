@@ -32,6 +32,7 @@ jobs:
       - name: Build
         env:
           ETV_KS_PASS: ${{ secrets.ETV_KS_PASS }}
+          OPENSUBTITLES_KEY: ${{ secrets.OPENSUBTITLES_KEY }}
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           chmod +x gradlew
