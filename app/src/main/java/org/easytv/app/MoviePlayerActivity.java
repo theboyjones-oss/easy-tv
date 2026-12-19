@@ -92,7 +92,8 @@ public class MoviePlayerActivity extends Activity {
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
         // with the controls showing, touches work them as normal
-        boolean panelUp = syncPanel != null && syncPanel.getVisibility() == View.VISIBLE;
+        boolean panelUp = (syncPanel != null && syncPanel.getVisibility() == View.VISIBLE)
+                || (sizePanel != null && sizePanel.getVisibility() == View.VISIBLE);
         if ((mp == null && player == null) || (!touchTracking && (controlsShowing() || panelUp) && e.getActionMasked() == MotionEvent.ACTION_DOWN))
             return super.dispatchTouchEvent(e);
         if (!touchTracking && e.getActionMasked() != MotionEvent.ACTION_DOWN) return super.dispatchTouchEvent(e);
@@ -324,6 +325,17 @@ public class MoviePlayerActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
+        if (sizePanel != null && sizePanel.getVisibility() == View.VISIBLE) {
+            if (e.getAction() != KeyEvent.ACTION_DOWN) return true;
+            switch (e.getKeyCode()) {
+                case KeyEvent.KEYCODE_DPAD_LEFT: case KeyEvent.KEYCODE_DPAD_DOWN: resize(-0.1); break;
+                case KeyEvent.KEYCODE_DPAD_RIGHT: case KeyEvent.KEYCODE_DPAD_UP: resize(0.1); break;
+                case KeyEvent.KEYCODE_BACK: case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER:
+                    sizePanel.setVisibility(View.GONE); break;
+                default: break;
+            }
+            return true;
+        }
         if (syncPanel != null && syncPanel.getVisibility() == View.VISIBLE) {
             if (e.getAction() != KeyEvent.ACTION_DOWN) return true;
             switch (e.getKeyCode()) {
@@ -410,6 +422,7 @@ public class MoviePlayerActivity extends Activity {
 
     /** A downloaded subtitle file comes back automatically, with its timing, next time this is played. */
     private void loadSavedSubtitles() {
+        if (mp != null) mp.setSubScale(subScale());
         if (subsLoaded || mp == null) return;
         subsLoaded = true;
         java.io.File f = subFile();
@@ -432,6 +445,7 @@ public class MoviePlayerActivity extends Activity {
         String[] items = {
                 "⬇   Download subtitles",
                 "⏱   Adjust timing (if they're out of sync)",
+                "Aa   Subtitle size (bigger or smaller)",
                 "⇄   Next subtitle track",
                 "✕   Subtitles off"};
         new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
@@ -439,7 +453,8 @@ public class MoviePlayerActivity extends Activity {
                 .setItems(items, (d, w) -> {
                     if (w == 0) findSubtitles();
                     else if (w == 1) openSync();
-                    else if (w == 2) {
+                    else if (w == 2) openSize();
+                    else if (w == 3) {
                         mp.cycleSubtitles();
                         h.postDelayed(() -> { if (mp != null) note(mp.subtitleName(), 2000); }, 300);
                     } else { mp.subtitlesOff(); note("Subtitles off", 1500); }
@@ -511,6 +526,68 @@ public class MoviePlayerActivity extends Activity {
                 h.post(() -> note(ex.getMessage() == null ? "Couldn't download the subtitles" : ex.getMessage(), 4000));
             }
         });
+    }
+
+    // ---- subtitle size: one setting for everything she watches
+
+    private LinearLayout sizePanel;
+    private TextView sizeText;
+
+    private double subScale() { return Subs.prefs(this).getFloat("scale", 1f); }
+
+    private void resize(double step) {
+        double sc = Math.max(0.5, Math.min(3.0, Math.round((subScale() + step) * 10) / 10.0));
+        Subs.prefs(this).edit().putFloat("scale", (float) sc).apply();
+        if (mp != null) mp.setSubScale(sc);
+        updateSizeText();
+    }
+
+    private void updateSizeText() {
+        boolean tv = getPackageManager().hasSystemFeature("android.software.leanback");
+        sizeText.setText("Subtitle size: " + Math.round(subScale() * 100) + "%" + (tv ? "\n◀ smaller     ▶ bigger     OK  done" : ""));
+    }
+
+    private void openSize() {
+        if (sizePanel == null) {
+            float dpx = getResources().getDisplayMetrics().density;
+            sizePanel = new LinearLayout(this);
+            sizePanel.setOrientation(LinearLayout.VERTICAL);
+            sizePanel.setGravity(Gravity.CENTER_HORIZONTAL);
+            android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+            g.setColor(0xE6111111);
+            g.setCornerRadius(24 * dpx);
+            sizePanel.setBackground(g);
+            sizePanel.setPadding((int) (24 * dpx), (int) (14 * dpx), (int) (24 * dpx), (int) (14 * dpx));
+            sizeText = new TextView(this);
+            sizeText.setTextColor(Color.WHITE);
+            sizeText.setTextSize(19);
+            sizeText.setGravity(Gravity.CENTER);
+            sizePanel.addView(sizeText);
+            if (!getPackageManager().hasSystemFeature("android.software.leanback")) {
+                LinearLayout row = new LinearLayout(this);
+                row.setPadding(0, (int) (10 * dpx), 0, 0);
+                String[] labels = {"A−  Smaller", "A+  Bigger", "Normal", "Done"};
+                for (int i = 0; i < labels.length; i++) {
+                    final int which = i;
+                    TextView b = barButton(labels[i], v -> {
+                        if (which == 0) resize(-0.1);
+                        else if (which == 1) resize(0.1);
+                        else if (which == 2) resize(1.0 - subScale());
+                        else sizePanel.setVisibility(View.GONE);
+                    });
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams((int) (110 * dpx), (int) (44 * dpx));
+                    lp.setMargins((int) (4 * dpx), 0, (int) (4 * dpx), 0);
+                    row.addView(b, lp);
+                }
+                sizePanel.addView(row);
+            }
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            lp.topMargin = (int) (24 * dpx);
+            root.addView(sizePanel, lp);
+        }
+        if (syncPanel != null) syncPanel.setVisibility(View.GONE);
+        updateSizeText();
+        sizePanel.setVisibility(View.VISIBLE);
     }
 
     /** The timing panel: subtitles earlier or later, in half-second (or tenth-of-a-second) steps. */
