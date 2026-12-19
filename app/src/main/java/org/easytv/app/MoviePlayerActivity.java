@@ -92,7 +92,8 @@ public class MoviePlayerActivity extends Activity {
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
         // with the controls showing, touches work them as normal
-        if ((mp == null && player == null) || (!touchTracking && controlsShowing() && e.getActionMasked() == MotionEvent.ACTION_DOWN))
+        boolean panelUp = syncPanel != null && syncPanel.getVisibility() == View.VISIBLE;
+        if ((mp == null && player == null) || (!touchTracking && (controlsShowing() || panelUp) && e.getActionMasked() == MotionEvent.ACTION_DOWN))
             return super.dispatchTouchEvent(e);
         if (!touchTracking && e.getActionMasked() != MotionEvent.ACTION_DOWN) return super.dispatchTouchEvent(e);
         float density = getResources().getDisplayMetrics().density;
@@ -208,7 +209,7 @@ public class MoviePlayerActivity extends Activity {
         TextView help = new TextView(this);
         help.setTextColor(0xFFAAAAAA);
         help.setTextSize(16);
-        help.setText("OK pause / play   ◀ back 10 s   ▶ forward 30 s   ▼ subtitles");
+        help.setText("OK pause / play   ◀ back 10 s   ▶ forward 30 s   ▼ subtitles (download, timing)");
         help.setPadding(0, 10, 0, 0);
         android.app.UiModeManager um = (android.app.UiModeManager) getSystemService(UI_MODE_SERVICE);
         boolean tv = um != null && um.getCurrentModeType() == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION;
@@ -222,12 +223,7 @@ public class MoviePlayerActivity extends Activity {
             btns.addView(pauseBtn, barParams());
             btns.addView(barButton("◀◀  10 s", v -> { if (mp != null) mp.seekBy(-10); showBar(); }), barParams());
             btns.addView(barButton("30 s  ▶▶", v -> { if (mp != null) mp.seekBy(30); showBar(); }), barParams());
-            btns.addView(barButton("CC  Subtitles", v -> {
-                if (mp == null) return;
-                mp.cycleSubtitles();
-                showBar();
-                h.postDelayed(() -> { if (mp != null) { msg.setText(mp.subtitleName()); msg.setVisibility(View.VISIBLE); h.postDelayed(() -> msg.setVisibility(View.GONE), 2000); } }, 300);
-            }), barParams());
+            btns.addView(barButton("CC  Subtitles", v -> subtitleMenu()), barParams());
             bar.addView(btns);
         }
         bar.setVisibility(View.GONE);
@@ -328,6 +324,19 @@ public class MoviePlayerActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
+        if (syncPanel != null && syncPanel.getVisibility() == View.VISIBLE) {
+            if (e.getAction() != KeyEvent.ACTION_DOWN) return true;
+            switch (e.getKeyCode()) {
+                case KeyEvent.KEYCODE_DPAD_LEFT: nudge(-0.5); break;
+                case KeyEvent.KEYCODE_DPAD_RIGHT: nudge(0.5); break;
+                case KeyEvent.KEYCODE_DPAD_UP: nudge(0.1); break;
+                case KeyEvent.KEYCODE_DPAD_DOWN: nudge(-0.1); break;
+                case KeyEvent.KEYCODE_BACK: case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER:
+                    syncPanel.setVisibility(View.GONE); break;
+                default: break;
+            }
+            return true;
+        }
         if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(e);
         if (mp != null) {
             if (e.getAction() != KeyEvent.ACTION_DOWN) return true;
@@ -341,11 +350,8 @@ public class MoviePlayerActivity extends Activity {
                 case KeyEvent.KEYCODE_DPAD_RIGHT: case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
                     mp.seekBy(30); break;
                 case KeyEvent.KEYCODE_DPAD_DOWN: case KeyEvent.KEYCODE_CAPTIONS:
-                    if (e.getRepeatCount() == 0) {
-                        mp.cycleSubtitles();
-                        h.postDelayed(() -> { if (mp != null) { msg.setText(mp.subtitleName()); msg.setVisibility(View.VISIBLE); h.postDelayed(() -> msg.setVisibility(View.GONE), 2000); } }, 300);
-                    }
-                    break;
+                    if (e.getRepeatCount() == 0) subtitleMenu();
+                    return true;
                 default: return super.dispatchKeyEvent(e);
             }
             showBar();
@@ -358,7 +364,7 @@ public class MoviePlayerActivity extends Activity {
 
     private boolean startMpv() {
         MpvPlayer m = new MpvPlayer(this, false, new MpvPlayer.Listener() {
-            @Override public void onPlaying() { msg.setVisibility(View.GONE); }
+            @Override public void onPlaying() { msg.setVisibility(View.GONE); loadSavedSubtitles(); }
             @Override public void onBuffering(boolean on) {
                 if (on) { msg.setText("Loading…"); msg.setVisibility(View.VISIBLE); } else msg.setVisibility(View.GONE);
             }
@@ -390,6 +396,184 @@ public class MoviePlayerActivity extends Activity {
     }
 
     private final Runnable hideBar = () -> bar.setVisibility(View.GONE);
+
+    // ================= subtitles: download, choose, sync =================
+
+    private LinearLayout syncPanel;
+    private TextView syncText;
+    private boolean subsLoaded;
+    private final java.util.concurrent.ExecutorService subBg = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    private java.io.File subFile() { return new java.io.File(new java.io.File(getFilesDir(), "subs"), key + ".srt"); }
+
+    private double savedDelay() { return Subs.prefs(this).getFloat("delay_" + key, 0f); }
+
+    /** A downloaded subtitle file comes back automatically, with its timing, next time this is played. */
+    private void loadSavedSubtitles() {
+        if (subsLoaded || mp == null) return;
+        subsLoaded = true;
+        java.io.File f = subFile();
+        if (!f.exists()) return;
+        mp.addSubtitle(f.getAbsolutePath());
+        mp.setSubDelay(savedDelay());
+    }
+
+    private void note(String text, long ms) {
+        msg.setText(text);
+        msg.setVisibility(View.VISIBLE);
+        h.removeCallbacks(hideMsg);
+        if (ms > 0) h.postDelayed(hideMsg, ms);
+    }
+
+    private final Runnable hideMsg = () -> msg.setVisibility(View.GONE);
+
+    private void subtitleMenu() {
+        if (mp == null) { note("Subtitles need the main player, which isn't available on this device.", 3000); return; }
+        String[] items = {
+                "⬇   Download subtitles",
+                "⏱   Adjust timing (if they're out of sync)",
+                "⇄   Next subtitle track",
+                "✕   Subtitles off"};
+        new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Subtitles")
+                .setItems(items, (d, w) -> {
+                    if (w == 0) findSubtitles();
+                    else if (w == 1) openSync();
+                    else if (w == 2) {
+                        mp.cycleSubtitles();
+                        h.postDelayed(() -> { if (mp != null) note(mp.subtitleName(), 2000); }, 300);
+                    } else { mp.subtitlesOff(); note("Subtitles off", 1500); }
+                })
+                .show();
+    }
+
+    private void findSubtitles() {
+        if (!Subs.configured(this)) {
+            new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle("Subtitle downloads aren't set up")
+                    .setMessage("Get a free API key at opensubtitles.com (sign in, then go to API Consumers and create one), "
+                            + "and enter it in NikiTV's setup screen. Adding your OpenSubtitles username and password there gives more downloads a day.")
+                    .setPositiveButton("OK", null)
+                    .show();
+            return;
+        }
+        String q;
+        int year = 0, season = getIntent().getIntExtra("season", 0), ep = getIntent().getIntExtra("epnum", 0);
+        if (episode) {
+            q = getIntent().getStringExtra("subTitle");
+            if (q == null) q = String.valueOf(getIntent().getStringExtra("title")).split("\n")[0];
+            if (season <= 0) season = 1;
+        } else {
+            q = String.valueOf(getIntent().getStringExtra("title")).split("\n")[0];
+            java.util.regex.Matcher ym = java.util.regex.Pattern.compile("[\\(\\[\\-–]\\s*((?:19|20)\\d{2})\\s*[\\)\\]]?\\s*$").matcher(q);
+            if (ym.find()) { year = Integer.parseInt(ym.group(1)); q = q.substring(0, ym.start()).trim(); }
+            season = 0;
+        }
+        final String query = q.replaceAll("[\\[\\(].*?[\\]\\)]", " ").replaceAll("\\s+", " ").trim();
+        final int fy = year, fs = season, fe = ep;
+        note("Looking for subtitles…", 0);
+        subBg.execute(() -> {
+            try {
+                java.util.List<Subs.Result> found = Subs.search(this, query, fy, fs, fe);
+                h.post(() -> {
+                    msg.setVisibility(View.GONE);
+                    if (found.isEmpty()) { note("No subtitles found for \"" + query + "\"", 3500); return; }
+                    String[] labels = new String[found.size()];
+                    for (int i = 0; i < labels.length; i++) labels[i] = found.get(i).label;
+                    new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                            .setTitle("Choose subtitles (most popular first)")
+                            .setItems(labels, (d, w) -> fetchSubtitles(found.get(w)))
+                            .setNegativeButton("Cancel", null)
+                            .show();
+                });
+            } catch (Exception ex) {
+                h.post(() -> note(ex.getMessage() == null ? "Couldn't search for subtitles" : ex.getMessage(), 4000));
+            }
+        });
+    }
+
+    private void fetchSubtitles(Subs.Result r) {
+        note("Downloading subtitles…", 0);
+        subBg.execute(() -> {
+            try {
+                java.io.File f = subFile();
+                int left = Subs.download(this, r.fileId, f);
+                h.post(() -> {
+                    if (mp == null) return;
+                    Subs.prefs(this).edit().putFloat("delay_" + key, 0f).apply();
+                    mp.addSubtitle(f.getAbsolutePath());
+                    mp.setSubDelay(0);
+                    subsLoaded = true;
+                    note("Subtitles on" + (left >= 0 ? "  (" + left + " downloads left today)" : "")
+                            + "\nOut of sync? Open Subtitles → Adjust timing", 4500);
+                });
+            } catch (Exception ex) {
+                h.post(() -> note(ex.getMessage() == null ? "Couldn't download the subtitles" : ex.getMessage(), 4000));
+            }
+        });
+    }
+
+    /** The timing panel: subtitles earlier or later, in half-second (or tenth-of-a-second) steps. */
+    private void openSync() {
+        if (syncPanel == null) buildSyncPanel();
+        updateSyncText();
+        syncPanel.setVisibility(View.VISIBLE);
+    }
+
+    private void nudge(double secs) {
+        double d = Math.round((savedDelay() + secs) * 10) / 10.0;
+        Subs.prefs(this).edit().putFloat("delay_" + key, (float) d).apply();
+        if (mp != null) mp.setSubDelay(d);
+        updateSyncText();
+    }
+
+    private void updateSyncText() {
+        double d = savedDelay();
+        String when = Math.abs(d) < 0.05 ? "as downloaded" : (d < 0 ? String.format(java.util.Locale.UK, "%.1f s earlier", -d) : String.format(java.util.Locale.UK, "%.1f s later", d));
+        boolean tv = getPackageManager().hasSystemFeature("android.software.leanback");
+        syncText.setText("Subtitle timing: " + when + (tv ? "\n◀ ▶  half a second     ▲ ▼  a tenth     OK  done" : ""));
+    }
+
+    private void buildSyncPanel() {
+        float dpx = getResources().getDisplayMetrics().density;
+        syncPanel = new LinearLayout(this);
+        syncPanel.setOrientation(LinearLayout.VERTICAL);
+        syncPanel.setGravity(Gravity.CENTER_HORIZONTAL);
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setColor(0xE6111111);
+        g.setCornerRadius(24 * dpx);
+        syncPanel.setBackground(g);
+        syncPanel.setPadding((int) (24 * dpx), (int) (14 * dpx), (int) (24 * dpx), (int) (14 * dpx));
+        syncText = new TextView(this);
+        syncText.setTextColor(Color.WHITE);
+        syncText.setTextSize(19);
+        syncText.setGravity(Gravity.CENTER);
+        syncPanel.addView(syncText);
+        if (!getPackageManager().hasSystemFeature("android.software.leanback")) {
+            LinearLayout row = new LinearLayout(this);
+            row.setPadding(0, (int) (10 * dpx), 0, 0);
+            String[] labels = {"◀◀ 0.5 s", "◀ 0.1 s", "0.1 s ▶", "0.5 s ▶▶", "Done"};
+            double[] steps = {-0.5, -0.1, 0.1, 0.5, 0};
+            for (int i = 0; i < labels.length; i++) {
+                final double st = steps[i];
+                TextView b = barButton(labels[i], v -> { if (st == 0) syncPanel.setVisibility(View.GONE); else nudge(st); });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams((int) (92 * dpx), (int) (44 * dpx));
+                lp.setMargins((int) (4 * dpx), 0, (int) (4 * dpx), 0);
+                row.addView(b, lp);
+            }
+            syncPanel.addView(row);
+            TextView tip = new TextView(this);
+            tip.setText("◀ = subtitles sooner    ▶ = subtitles later");
+            tip.setTextColor(0xFFAAAAAA);
+            tip.setTextSize(13);
+            tip.setPadding(0, (int) (8 * dpx), 0, 0);
+            syncPanel.addView(tip);
+        }
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        lp.topMargin = (int) (24 * dpx);
+        root.addView(syncPanel, lp);
+        syncPanel.setVisibility(View.GONE);
+    }
     private TextView pauseBtn;
 
     private TextView barButton(String label, View.OnClickListener click) {

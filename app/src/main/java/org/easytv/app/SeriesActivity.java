@@ -266,6 +266,11 @@ public class SeriesActivity extends Activity {
         in.putExtra("ext", e.ext);
         in.putExtra("title", seriesTitle + "\n" + seasonNames.get(s) + ", episode " + e.num);
         in.putExtra("episode", true);
+        int seasonNum = -1;
+        try { seasonNum = Integer.parseInt(seasonNames.get(s).replaceAll("[^0-9]", "")); } catch (Exception ignored) { }
+        in.putExtra("subTitle", seriesTitle);
+        in.putExtra("season", seasonNum);
+        in.putExtra("epnum", e.num);
         startActivityForResult(in, 1);
     }
 

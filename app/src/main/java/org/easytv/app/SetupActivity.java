@@ -34,7 +34,7 @@ import java.util.concurrent.Executors;
  */
 public class SetupActivity extends Activity {
     private Store store;
-    private EditText server, user, pass;
+    private EditText server, user, pass, osKey, osUser, osPass;
     private Button connect, fmt, save;
     private TextView status;
     private ListView list;
@@ -118,6 +118,18 @@ public class SetupActivity extends Activity {
         r2.addView(upd);
         r2.addView(status, new LinearLayout.LayoutParams(0, -2, 1));
         root.addView(r2);
+
+        // subtitles: free key from opensubtitles.com/en/consumers; a login is optional (more downloads a day)
+        LinearLayout r3 = new LinearLayout(this);
+        r3.setOrientation(LinearLayout.HORIZONTAL);
+        android.content.SharedPreferences sp = Subs.prefs(this);
+        osKey = field("OpenSubtitles API key (for subtitle downloads)", sp.getString("key", ""), false);
+        osUser = field("OpenSubtitles username (optional)", sp.getString("user", ""), false);
+        osPass = field("Password (optional)", sp.getString("pass", ""), true);
+        r3.addView(osKey, new LinearLayout.LayoutParams(0, -2, 2));
+        r3.addView(osUser, new LinearLayout.LayoutParams(0, -2, 1));
+        r3.addView(osPass, new LinearLayout.LayoutParams(0, -2, 1));
+        root.addView(r3);
         showFormat();
 
         TextView help = new TextView(this);
@@ -214,7 +226,20 @@ public class SetupActivity extends Activity {
         adapter.notifyDataSetChanged();
     }
 
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (osKey != null) saveSubs();
+    }
+
+    private void saveSubs() {
+        Subs.prefs(this).edit().putString("key", osKey.getText().toString().trim())
+                .putString("user", osUser.getText().toString().trim())
+                .putString("pass", osPass.getText().toString()).apply();
+    }
+
     private void save() {
+        saveSubs();
         store.saveLogin(server.getText().toString().trim(), user.getText().toString().trim(),
                 pass.getText().toString(), format);
         store.saveChoices(choices);
